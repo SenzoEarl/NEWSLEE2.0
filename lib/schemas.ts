@@ -1,0 +1,286 @@
+/**
+ * Shared Zod 4 validation schemas and TypeScript boundary types.
+ * Single source of truth for request parsing, response envelopes, and OpenAPI generation.
+ * Security: strict objects reject unknown keys and enforce string length caps.
+ */
+
+import { z } from 'zod';
+import {
+  API_SCOPES,
+  MAX_NEWS_LIMIT,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  SOURCE_TIERS,
+  SOURCE_TYPES,
+  WEBHOOK_EVENTS,
+  AI_MAX_INPUT_ARTICLES,
+} from './constants';
+
+export const ApiErrorCodeSchema = z.enum([
+  'VALIDATION_ERROR',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'CONFLICT',
+  'PAYLOAD_TOO_LARGE',
+  'RATE_LIMITED',
+  'UPSTREAM_ERROR',
+  'SERVICE_DEGRADED',
+  'INTERNAL_ERROR',
+]);
+
+export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;
+
+export const ApiErrorEnvelopeSchema = z.object({
+  error: z.object({
+    code: ApiErrorCodeSchema,
+    message: z.string(),
+    correlationId: z.string().uuid(),
+  }),
+});
+
+export type ApiErrorEnvelope = z.infer<typeof ApiErrorEnvelopeSchema>;
+
+export const SourceTypeSchema = z.enum(SOURCE_TYPES);
+export const SourceTierSchema = z.enum(SOURCE_TIERS);
+export const ApiScopeSchema = z.enum(API_SCOPES);
+export const WebhookEventSchema = z.enum(WEBHOOK_EVENTS);
+
+export const ArticleSchema = z.object({
+  id: z.string().regex(/^[a-f0-9]{64}$/),
+  sourceId: z.string().min(1).max(64),
+  sourceName: z.string().min(1).max(120),
+  sourceTier: SourceTierSchema,
+  title: z.string().min(1).max(300),
+  summary: z.string().max(1000),
+  contentHtml: z.string().max(50_000),
+  canonicalUrl: z.string().url().max(2048),
+  imageUrl: z.string().max(2048).nullable(),
+  imageAlt: z.string().max(300).nullable(),
+  author: z.string().max(160).nullable(),
+  category: z.string().min(1).max(64),
+  tags: z.array(z.string().max(48)).max(12),
+  language: z.string().min(2).max(12),
+  publishedAt: z.string().datetime(),
+  fetchedAt: z.string().datetime(),
+  readingTimeMinutes: z.number().int().min(1).max(60),
+  isStale: z.boolean(),
+});
+
+export type Article = z.infer<typeof ArticleSchema>;
+
+export const NewsQuerySchema = z
+  .object({
+    q: z.string().trim().max(160).optional(),
+    source: z.string().trim().max(64).optional(),
+    category: z.string().trim().max(64).optional(),
+    tier: SourceTierSchema.optional(),
+    language: z.string().trim().max(12).optional(),
+    since: z.string().datetime().optional(),
+    cursor: z.string().trim().max(256).optional(),
+    limit: z.coerce.number().int().min(1).max(MAX_NEWS_LIMIT).default(20),
+  })
+  .strict();
+
+export type NewsQuery = z.infer<typeof NewsQuerySchema>;
+
+export const NewsPageSchema = z.object({
+  items: z.array(ArticleSchema),
+  nextCursor: z.string().nullable(),
+  totalCached: z.number().int().nonnegative(),
+  isStale: z.boolean(),
+  cacheFreshSeconds: z.number().int().positive(),
+  cacheTtlSeconds: z.number().int().positive(),
+  feedSeq: z.number().int().nonnegative(),
+});
+
+export type NewsPage = z.infer<typeof NewsPageSchema>;
+
+export const SourceCreateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    url: z.string().trim().url().max(2048),
+    type: SourceTypeSchema,
+    tier: SourceTierSchema.default('tier1'),
+    category: z.string().trim().min(2).max(64),
+    language: z.string().trim().min(2).max(12).default('en'),
+    scheduleMinutes: z.number().int().min(5).max(1440).default(15),
+    enabled: z.boolean().default(true),
+    headers: z.record(z.string().max(64), z.string().max(256)).default({}),
+  })
+  .strict();
+
+export type SourceCreateInput = z.infer<typeof SourceCreateSchema>;
+
+export const SourceUpdateSchema = SourceCreateSchema.partial().strict();
+export type SourceUpdateInput = z.infer<typeof SourceUpdateSchema>;
+
+export const SourceRecordSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string().url(),
+  type: SourceTypeSchema,
+  tier: SourceTierSchema,
+  category: z.string(),
+  language: z.string(),
+  scheduleMinutes: z.number().int(),
+  enabled: z.boolean(),
+  headers: z.record(z.string(), z.string()),
+  lastFetchAt: z.string().datetime().nullable(),
+  lastStatus: z.enum(['ok', 'error', 'pending', 'degraded']),
+  lastError: z.string().nullable(),
+  etag: z.string().nullable(),
+  lastModified: z.string().nullable(),
+  articleCount: z.number().int().nonnegative(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type SourceRecord = z.infer<typeof SourceRecordSchema>;
+
+export const PublicSourceSchema = SourceRecordSchema.pick({
+  id: true,
+  name: true,
+  type: true,
+  tier: true,
+  category: true,
+  language: true,
+  enabled: true,
+  lastFetchAt: true,
+  lastStatus: true,
+  articleCount: true,
+});
+
+export type PublicSource = z.infer<typeof PublicSourceSchema>;
+
+export const LoginSchema = z
+  .object({
+    email: z.string().trim().email().max(160),
+    password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+  })
+  .strict();
+
+export const BootstrapSchema = z
+  .object({
+    email: z.string().trim().email().max(160),
+    password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
+    secret: z.string().max(256).optional(),
+  })
+  .strict();
+
+export const MfaVerifySchema = z
+  .object({
+    challengeId: z.string().uuid(),
+    code: z.string().trim().regex(/^\d{6}$/),
+  })
+  .strict();
+
+export const MfaActionSchema = z
+  .object({
+    action: z.enum(['setup', 'enable', 'disable']),
+    code: z.string().trim().regex(/^\d{6}$/).optional(),
+    auditNote: z.string().trim().max(240).optional(),
+  })
+  .strict();
+
+export const ChangePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+    newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
+  })
+  .strict();
+
+export const ProviderKeyCreateSchema = z
+  .object({
+    provider: z.string().trim().min(2).max(64),
+    label: z.string().trim().min(2).max(120),
+    apiKey: z.string().trim().min(8).max(512),
+  })
+  .strict();
+
+export const ClientKeyCreateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    scopes: z.array(ApiScopeSchema).min(1).max(3),
+    expiresInDays: z.number().int().min(1).max(365).nullable().default(90),
+  })
+  .strict();
+
+export const ClientKeyPatchSchema = z
+  .object({
+    action: z.enum(['revoke']),
+    auditNote: z.string().trim().min(3).max(240),
+  })
+  .strict();
+
+export const WebhookCreateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    url: z.string().trim().url().max(2048),
+    events: z.array(WebhookEventSchema).min(1).max(3),
+    enabled: z.boolean().default(true),
+  })
+  .strict();
+
+export const WebhookPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    rotateSecret: z.boolean().optional(),
+    sendTest: z.boolean().optional(),
+    events: z.array(WebhookEventSchema).min(1).max(3).optional(),
+    auditNote: z.string().trim().max(240).optional(),
+  })
+  .strict();
+
+export const SettingsPatchSchema = z
+  .object({
+    siteTitle: z.string().trim().min(2).max(80).optional(),
+    cacheFreshMinutes: z.number().int().min(5).max(60).optional(),
+    cacheStaleMinutes: z.number().int().min(5).max(60).optional(),
+    defaultLanguage: z.string().trim().min(2).max(12).optional(),
+    publicFeedEnabled: z.boolean().optional(),
+    aiRecommendationsEnabled: z.boolean().optional(),
+    auditNote: z.string().trim().max(240).optional(),
+  })
+  .strict();
+
+export const DestructiveConfirmSchema = z
+  .object({
+    confirmation: z.string().trim().min(1).max(120),
+    auditNote: z.string().trim().min(3).max(240),
+  })
+  .strict();
+
+export const RecommendationRequestSchema = z
+  .object({
+    articleIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(AI_MAX_INPUT_ARTICLES).optional(),
+    focusTopics: z.array(z.string().trim().max(48)).max(6).default([]),
+    limit: z.number().int().min(1).max(10).default(4),
+  })
+  .strict();
+
+export const RecommendationItemSchema = z.object({
+  articleId: z.string().regex(/^[a-f0-9]{64}$/),
+  score: z.number().min(0).max(100),
+  reason: z.string().min(1).max(240),
+});
+
+export const RecommendationResponseSchema = z.object({
+  mode: z.enum(['ai', 'deterministic']),
+  items: z.array(RecommendationItemSchema),
+  cached: z.boolean(),
+});
+
+export type RecommendationResponse = z.infer<typeof RecommendationResponseSchema>;
+
+export const AdminSettingsSchema = z.object({
+  siteTitle: z.string(),
+  cacheFreshMinutes: z.number().int(),
+  cacheStaleMinutes: z.number().int(),
+  defaultLanguage: z.string(),
+  publicFeedEnabled: z.boolean(),
+  aiRecommendationsEnabled: z.boolean(),
+  updatedAt: z.string().datetime(),
+});
+
+export type AdminSettings = z.infer<typeof AdminSettingsSchema>;
