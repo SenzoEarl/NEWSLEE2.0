@@ -26,6 +26,10 @@ import {
   isPlaceholderHost,
   safeExternalHref,
 } from './source-links';
+import { extractItemsFromJsonFeed } from './adapters/json';
+import { buildProviderHeaders } from './ingestion';
+import { encryptSecret, maskSecretHint } from './crypto';
+import { getConfig } from './config';
 
 test('URL normalization strips tracking parameters and deterministic IDs deduplicate', () => {
   const a = normalizeCanonicalUrl('https://Example.COM/story/?utm_source=x&fbclid=1&gclid=2#top');
@@ -244,3 +248,70 @@ test('Type-aware link classification and safe preview builders handle rss, json,
   assert.equal(parsed.version, 'https://jsonfeed.org/version/1.1');
   assert.equal(parsed.items[0]?.id, normalized.id);
 });
+
+test('NewsAPI format extraction and X-Api-Key provider header injection', () => {
+  resetStoreForTests();
+  const rawNewsApiJson = JSON.stringify({
+    status: 'ok',
+    totalResults: 1,
+    articles: [
+      {
+        source: { id: 'bloomberg', name: 'Bloomberg News' },
+        author: 'Jane Doe',
+        title: 'Global Chip Fabs Expand Production Capacity',
+        description: 'Semiconductor manufacturers commit new capital to advanced packaging lines.',
+        url: 'https://bloomberg.com/news/articles/2026-12-22/chip-fabs-expand',
+        urlToImage: 'https://images.example/chip-fab.jpg',
+        publishedAt: '2026-12-22T14:30:00Z',
+        content: '<p>Full content text...</p>',
+      },
+    ],
+  });
+
+  const items = extractItemsFromJsonFeed(rawNewsApiJson);
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.title, 'Global Chip Fabs Expand Production Capacity');
+  assert.equal(items[0]?.author, 'Jane Doe');
+  assert.equal(items[0]?.imageUrl, 'https://images.example/chip-fab.jpg');
+  assert.equal(items[0]?.publishedAt, '2026-12-22T14:30:00Z');
+  assert.equal(items[0]?.summary, 'Semiconductor manufacturers commit new capital to advanced packaging lines.');
+
+  // Test provider header injection for NewsAPI
+  const store = getStore();
+  const cfg = getConfig();
+  const newsApiKey = 'test_newsapi_key_1234567890abcdef';
+  store.providerKeys.set('pk_newsapi_test', {
+    id: 'pk_newsapi_test',
+    provider: 'NewsAPI',
+    label: 'Test NewsAPI Key',
+    encryptedValue: encryptSecret(newsApiKey, cfg.encryptionKey),
+    maskedHint: maskSecretHint(newsApiKey),
+    createdAt: new Date().toISOString(),
+  });
+
+  const newsApiSource = {
+    id: 'src_newsapi',
+    name: 'NewsAPI Top Headlines',
+    url: 'https://newsapi.org/v2/top-headlines?country=us',
+    type: 'provider' as const,
+    tier: 'tier1' as const,
+    category: 'markets',
+    language: 'en',
+    scheduleMinutes: 30,
+    enabled: true,
+    headers: {},
+    lastFetchAt: null,
+    lastStatus: 'ok' as const,
+    lastError: null,
+    etag: null,
+    lastModified: null,
+    articleCount: 1,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const headers = buildProviderHeaders(newsApiSource);
+  assert.equal(headers['X-Api-Key'], newsApiKey);
+  assert.equal(headers.Authorization, `Bearer ${newsApiKey}`);
+});
+

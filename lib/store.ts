@@ -22,6 +22,8 @@ import type {
   SourceRecord,
 } from './schemas';
 import { buildInitialCachedArticles, buildInitialSources } from './seed-data';
+import { getConfig } from './config';
+import { encryptSecret, maskSecretHint } from './crypto';
 
 export interface AdminUserRow {
   id: string;
@@ -195,11 +197,26 @@ function createInitialState(): StoreState {
     count: seeded.length,
   };
 
+  const providerKeys = new Map<string, ProviderKeyRow>();
+  const cfg = getConfig();
+  if (cfg.newsapiApiKey) {
+    const enc = encryptSecret(cfg.newsapiApiKey, cfg.encryptionKey);
+    const masked = maskSecretHint(cfg.newsapiApiKey);
+    providerKeys.set('pk_newsapi_env', {
+      id: 'pk_newsapi_env',
+      provider: 'NewsAPI',
+      label: 'Environment NewsAPI Key',
+      encryptedValue: enc,
+      maskedHint: masked,
+      createdAt: nowIso,
+    });
+  }
+
   return {
     adminUsers: new Map(),
     sessions: new Map(),
     sources: sourcesMap,
-    providerKeys: new Map(),
+    providerKeys,
     clientApiKeys: new Map(),
     settings: {
       siteTitle: 'NEWSLEE',

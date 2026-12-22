@@ -15,18 +15,7 @@ import type { Article, SourceRecord } from '@/lib/schemas';
 import { classifyLinkKind, isPlaceholderHost } from '@/lib/source-links';
 import { getStore } from '@/lib/store';
 
-function buildProviderAuthHeaders(source: SourceRecord): Record<string, string> {
-  if (source.type !== 'provider') return {};
-  const store = getStore();
-  const cfg = getConfig();
-  for (const keyRow of store.providerKeys.values()) {
-    if (source.name.toLowerCase().includes(keyRow.provider.toLowerCase())) {
-      const value = decryptSecret(keyRow.encryptedValue, cfg.encryptionKey);
-      return { Authorization: `Bearer ${value}` };
-    }
-  }
-  return {};
-}
+import { buildProviderHeaders } from '@/lib/ingestion';
 
 export async function GET(
   request: Request,
@@ -54,7 +43,7 @@ export async function GET(
     if (wantsLive && !placeholder) {
       try {
         const adapter = getSourceAdapter(source.type);
-        const fetched = await adapter.fetch(source, buildProviderAuthHeaders(source));
+        const fetched = await adapter.fetch(source, buildProviderHeaders(source));
         if (!fetched.notModified && fetched.items.length > 0) {
           items = adapter.parse(fetched.items, source).slice(0, 25);
           mode = 'live';
@@ -72,9 +61,16 @@ export async function GET(
     const headerNames = Object.keys(source.headers);
     const hasProviderKey =
       source.type === 'provider' &&
-      Array.from(getStore().providerKeys.values()).some((k) =>
-        source.name.toLowerCase().includes(k.provider.toLowerCase())
-      );
+      (Boolean(getConfig().newsapiApiKey && source.url.includes('newsapi')) ||
+        Array.from(getStore().providerKeys.values()).some((k) => {
+          const provLower = k.provider.toLowerCase();
+          return (
+            source.name.toLowerCase().includes(provLower) ||
+            provLower.includes(source.name.toLowerCase()) ||
+            source.url.toLowerCase().includes(provLower) ||
+            (source.url.toLowerCase().includes('newsapi') && provLower.includes('newsapi'))
+          );
+        }));
 
     return okResponse(
       {

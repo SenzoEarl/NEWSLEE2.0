@@ -26,6 +26,7 @@ const EnvSchema = z.object({
   ADMIN_BOOTSTRAP_PASSWORD: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   AI_MODEL: z.string().optional(),
+  NEWSAPI_API_KEY: z.string().optional(),
 });
 
 export interface AppConfig {
@@ -39,6 +40,7 @@ export interface AppConfig {
   bootstrapPassword: string | null;
   aiModel: string | null;
   geminiApiKey: string | null;
+  newsapiApiKey: string | null;
   qstashSigningKey: string | null;
   qstashNextSigningKey: string | null;
   hasExternalDb: boolean;
@@ -114,6 +116,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     bootstrapPassword,
     aiModel: data.AI_MODEL?.trim() || null,
     geminiApiKey: data.GEMINI_API_KEY?.trim() || null,
+    newsapiApiKey: data.NEWSAPI_API_KEY?.trim() || null,
     qstashSigningKey: data.QSTASH_CURRENT_SIGNING_KEY?.trim() || null,
     qstashNextSigningKey: data.QSTASH_NEXT_SIGNING_KEY?.trim() || null,
     hasExternalDb: Boolean(data.DATABASE_URL?.trim()),

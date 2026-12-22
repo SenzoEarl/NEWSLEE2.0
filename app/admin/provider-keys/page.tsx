@@ -87,15 +87,31 @@ function AdminProviderKeysContent({ csrfToken }: { csrfToken: string }) {
         onSubmit={(e) => void handleCreate(e)}
         className="border border-[#e2e8f0] bg-white p-5 space-y-4"
       >
-        <h2 className="text-sm font-semibold text-[#0f172a]">Store upstream provider credential</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[#0f172a]">Store upstream provider credential</h2>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-[#64748b]">Quick preset:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setProvider('NewsAPI');
+                setLabel('NewsAPI Production Feed');
+              }}
+              className="border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#e2e8f0]"
+            >
+              NewsAPI (newsapi.org)
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="text-xs">
-            <span className="mb-1 block font-medium text-[#334155]">Provider</span>
+            <span className="mb-1 block font-medium text-[#334155]">Provider identifier</span>
             <input
               required
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
-              placeholder="e.g. Science"
+              placeholder="e.g. NewsAPI or Science"
               className="w-full border border-[#cbd5e1] px-3 py-2 text-sm"
             />
           </label>
@@ -105,7 +121,7 @@ function AdminProviderKeysContent({ csrfToken }: { csrfToken: string }) {
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Production feed token"
+              placeholder="e.g. NewsAPI Production Feed"
               className="w-full border border-[#cbd5e1] px-3 py-2 text-sm"
             />
           </label>
@@ -117,7 +133,7 @@ function AdminProviderKeysContent({ csrfToken }: { csrfToken: string }) {
               minLength={8}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Paste credential"
+              placeholder="Paste credential from newsapi.org"
               className="w-full border border-[#cbd5e1] px-3 py-2 text-sm font-mono"
             />
           </label>
@@ -180,7 +196,7 @@ export default function AdminProviderKeysPage() {
   return (
     <AdminShell
       title="Provider Keys"
-      subtitle="Write-only secrets encrypted with AES-256-GCM; only masked hints are readable"
+      subtitle="Write-only secrets encrypted with AES-256-GCM; injected securely as X-Api-Key and Authorization headers for upstream providers like NewsAPI"
     >
       {({ csrfToken }) => <AdminProviderKeysContent csrfToken={csrfToken} />}
     </AdminShell>

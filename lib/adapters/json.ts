@@ -38,16 +38,32 @@ export function extractItemsFromJsonFeed(raw: string): RawFeedItem[] {
       authors[0] && typeof authors[0] === 'object'
         ? readString(authors[0] as Record<string, unknown>, 'name')
         : null;
+    const sourceObj =
+      rec.source && typeof rec.source === 'object'
+        ? (rec.source as Record<string, unknown>)
+        : null;
+    const sourceName = sourceObj ? readString(sourceObj, 'name') : null;
+
     items.push({
       title,
       url,
       summary: readString(rec, 'summary') ?? readString(rec, 'description'),
-      contentHtml: readString(rec, 'content_html') ?? readString(rec, 'content_text') ?? readString(rec, 'summary'),
-      imageUrl: readString(rec, 'image') ?? readString(rec, 'banner_image'),
-      author: firstAuthor ?? readString(rec, 'author'),
+      contentHtml:
+        readString(rec, 'content_html') ??
+        readString(rec, 'content_text') ??
+        readString(rec, 'content') ??
+        readString(rec, 'summary') ??
+        readString(rec, 'description'),
+      imageUrl:
+        readString(rec, 'image') ??
+        readString(rec, 'banner_image') ??
+        readString(rec, 'urlToImage'),
+      author: firstAuthor ?? readString(rec, 'author') ?? sourceName,
       tags: Array.isArray(rec.tags)
         ? rec.tags.filter((t): t is string => typeof t === 'string')
-        : [],
+        : sourceName
+          ? [sourceName]
+          : [],
       publishedAt: readString(rec, 'date_published') ?? readString(rec, 'publishedAt'),
     });
   }

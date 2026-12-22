@@ -172,7 +172,26 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
           onSubmit={(e) => void handleCreate(e)}
           className="border border-[#e2e8f0] bg-white p-5 space-y-4"
         >
-          <h2 className="text-sm font-semibold text-[#0f172a]">Register a news source</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#0f172a]">Register a news source</h2>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-[#64748b]">Quick template:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setName('NewsAPI Top Headlines');
+                  setUrl('https://newsapi.org/v2/top-headlines?country=us&pageSize=20');
+                  setType('provider');
+                  setTier('tier1');
+                  setCategory('markets');
+                  setScheduleMinutes(30);
+                }}
+                className="border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#e2e8f0]"
+              >
+                NewsAPI Top Headlines
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-xs">
               <span className="mb-1 block font-medium text-[#334155]">Name</span>

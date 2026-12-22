@@ -29,16 +29,40 @@ export interface IngestionResult {
   isStale: boolean;
 }
 
-function buildProviderHeaders(source: SourceRecord): Record<string, string> {
+export function buildProviderHeaders(source: SourceRecord): Record<string, string> {
   if (source.type !== 'provider') return {};
   const store = getStore();
   const cfg = getConfig();
+  const srcNameLower = source.name.toLowerCase();
+  const srcUrlLower = source.url.toLowerCase();
+
   for (const keyRow of store.providerKeys.values()) {
-    if (source.name.toLowerCase().includes(keyRow.provider.toLowerCase())) {
+    const provLower = keyRow.provider.toLowerCase();
+    const isMatch =
+      srcNameLower.includes(provLower) ||
+      provLower.includes(srcNameLower) ||
+      srcUrlLower.includes(provLower) ||
+      (srcUrlLower.includes('newsapi') && provLower.includes('newsapi'));
+
+    if (isMatch) {
       const value = decryptSecret(keyRow.encryptedValue, cfg.encryptionKey);
+      if (srcUrlLower.includes('newsapi') || provLower.includes('newsapi')) {
+        return {
+          'X-Api-Key': value,
+          Authorization: `Bearer ${value}`,
+        };
+      }
       return { Authorization: `Bearer ${value}` };
     }
   }
+
+  if ((srcUrlLower.includes('newsapi') || srcNameLower.includes('newsapi')) && cfg.newsapiApiKey) {
+    return {
+      'X-Api-Key': cfg.newsapiApiKey,
+      Authorization: `Bearer ${cfg.newsapiApiKey}`,
+    };
+  }
+
   return {};
 }
 
