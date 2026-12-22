@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
+  BookOpen,
   KeyRound,
   LogOut,
   Menu,
@@ -43,6 +44,7 @@ const ADMIN_NAV = [
   { href: '/admin/webhooks', label: 'Webhooks', icon: Webhook },
   { href: '/admin/audit', label: 'Audit Log', icon: Newspaper },
   { href: '/admin/settings', label: 'Settings', icon: Settings },
+  { href: '/admin/help', label: 'Help & Guide', icon: BookOpen },
 ] as const;
 
 export function buildAdminHeaders(csrfToken?: string): Record<string, string> {

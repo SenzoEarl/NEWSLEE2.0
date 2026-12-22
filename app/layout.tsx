@@ -23,10 +23,18 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: 'swap',
 });
 
-const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL ?? 'http://localhost:3000';
+let metadataBaseUrl = 'http://localhost:3000';
+try {
+  const rawUrl = process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL;
+  if (rawUrl && rawUrl.startsWith('http')) {
+    metadataBaseUrl = rawUrl;
+  }
+} catch {
+  // fallback to localhost
+}
 
 export const metadata: Metadata = {
-  metadataBase: new URL(appUrl),
+  metadataBase: new URL(metadataBaseUrl),
   title: {
     default: 'NEWSLEE — Real-Time Editorial Wire & News Facade',
     template: '%s · NEWSLEE',

@@ -8,25 +8,36 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { BLOCKED_BOOTSTRAP_PASSWORDS, MIN_PASSWORD_LENGTH } from './constants';
 
+const optionalString = z.string().optional().transform(val => (val && val.trim() !== '' ? val.trim() : undefined));
+const optionalUrl = z.string().optional().transform(val => {
+  if (!val || val.trim() === '') return undefined;
+  try {
+    new URL(val.trim());
+    return val.trim();
+  } catch {
+    return undefined;
+  }
+});
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  APP_URL: z.string().url().optional(),
-  NEXT_PUBLIC_APP_URL: z.string().url().optional(),
-  DATABASE_URL: z.string().optional(),
-  UPSTASH_REDIS_REST_URL: z.string().optional(),
-  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
-  QSTASH_TOKEN: z.string().optional(),
-  QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
-  QSTASH_NEXT_SIGNING_KEY: z.string().optional(),
-  SESSION_SECRET: z.string().optional(),
-  APP_ENCRYPTION_KEY: z.string().optional(),
-  INGEST_SECRET: z.string().optional(),
-  BOOTSTRAP_SECRET: z.string().optional(),
-  ADMIN_BOOTSTRAP_EMAIL: z.string().email().optional().or(z.literal('')),
-  ADMIN_BOOTSTRAP_PASSWORD: z.string().optional(),
-  GEMINI_API_KEY: z.string().optional(),
-  AI_MODEL: z.string().optional(),
-  NEWSAPI_API_KEY: z.string().optional(),
+  APP_URL: optionalUrl,
+  NEXT_PUBLIC_APP_URL: optionalUrl,
+  DATABASE_URL: optionalString,
+  UPSTASH_REDIS_REST_URL: optionalString,
+  UPSTASH_REDIS_REST_TOKEN: optionalString,
+  QSTASH_TOKEN: optionalString,
+  QSTASH_CURRENT_SIGNING_KEY: optionalString,
+  QSTASH_NEXT_SIGNING_KEY: optionalString,
+  SESSION_SECRET: optionalString,
+  APP_ENCRYPTION_KEY: optionalString,
+  INGEST_SECRET: optionalString,
+  BOOTSTRAP_SECRET: optionalString,
+  ADMIN_BOOTSTRAP_EMAIL: z.string().optional().transform(val => (val && val.trim() !== '' ? val.trim() : undefined)),
+  ADMIN_BOOTSTRAP_PASSWORD: optionalString,
+  GEMINI_API_KEY: optionalString,
+  AI_MODEL: optionalString,
+  NEWSAPI_API_KEY: optionalString,
 });
 
 export interface AppConfig {
@@ -103,7 +114,8 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const ephemeral = getEphemeralSecrets();
   const sessionSecret = data.SESSION_SECRET?.trim() || ephemeral.sessionSecret;
   const encryptionKey = parseEncryptionKey(data.APP_ENCRYPTION_KEY, ephemeral.encryptionKey);
-  const appUrl = data.NEXT_PUBLIC_APP_URL ?? data.APP_URL ?? 'http://localhost:3000';
+  const rawAppUrl = data.NEXT_PUBLIC_APP_URL?.trim() || data.APP_URL?.trim();
+  const appUrl = rawAppUrl && rawAppUrl.startsWith('http') ? rawAppUrl : 'http://localhost:3000';
 
   return {
     nodeEnv: data.NODE_ENV,
