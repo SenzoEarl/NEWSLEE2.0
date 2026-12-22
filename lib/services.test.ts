@@ -17,7 +17,15 @@ import {
 } from './store';
 import { createWebhookEndpoint, dispatchWebhookEvent } from './webhooks';
 import { generateRecommendations } from './ai';
-import { queryNews } from './news';
+import { getPublicSourceById, queryNews } from './news';
+import {
+  buildJsonFeedPreview,
+  buildRssPreviewXml,
+  classifyLinkKind,
+  getSourceTypeBehavior,
+  isPlaceholderHost,
+  safeExternalHref,
+} from './source-links';
 
 test('URL normalization strips tracking parameters and deterministic IDs deduplicate', () => {
   const a = normalizeCanonicalUrl('https://Example.COM/story/?utm_source=x&fbclid=1&gclid=2#top');
@@ -189,4 +197,50 @@ test('Recommendations fall back deterministically and respect input articleIds',
   for (const item of res.items) {
     assert.equal(targetIds.includes(item.articleId), true);
   }
+});
+
+test('Type-aware link classification and safe preview builders handle rss, json, provider, and web', () => {
+  resetStoreForTests();
+  assert.equal(classifyLinkKind('https://feeds.example/markets.xml'), 'rss');
+  assert.equal(classifyLinkKind('https://feeds.example/atom'), 'rss');
+  assert.equal(classifyLinkKind('https://feeds.example/feed.json'), 'json');
+  assert.equal(classifyLinkKind('https://provider.example/api/v1/news'), 'provider');
+  assert.equal(classifyLinkKind('https://news.ycombinator.com/item?id=1'), 'web');
+  assert.equal(classifyLinkKind('https://any.url/page', 'provider'), 'provider');
+
+  assert.equal(isPlaceholderHost('https://feeds.reuters.example/markets.xml'), true);
+  assert.equal(isPlaceholderHost('https://example.org/rss'), true);
+  assert.equal(isPlaceholderHost('https://www.bbc.co.uk/news'), false);
+
+  assert.equal(safeExternalHref('javascript:alert(1)'), null);
+  assert.equal(safeExternalHref('data:text/html,hi'), null);
+  assert.equal(safeExternalHref('https://www.bbc.co.uk/news'), 'https://www.bbc.co.uk/news');
+
+  assert.equal(getSourceTypeBehavior('rss').shortAction, 'Open reader');
+  assert.equal(getSourceTypeBehavior('json').shortAction, 'Inspect feed');
+  assert.equal(getSourceTypeBehavior('provider').shortAction, 'View API');
+
+  const source = getPublicSourceById('src_ft_wire');
+  assert.ok(source);
+  const normalized = normalizeFeedItem(
+    {
+      title: 'A <script>evil()</script>&"quote"',
+      url: 'https://www.bbc.co.uk/news/story-1',
+      summary: 'Summary & <tag>',
+      publishedAt: '2026-12-22T12:00:00Z',
+    },
+    { id: source.id, name: source.name, tier: source.tier, category: source.category, language: source.language },
+    '2026-12-22T12:01:00Z'
+  );
+  assert.equal(normalized.title.includes('<script>'), false);
+
+  const rawArticle = { ...normalized, title: 'A <tag>&"quote"' };
+  const xml = buildRssPreviewXml(source, [rawArticle]);
+  assert.equal(xml.includes('<tag>'), false);
+  assert.equal(xml.includes('&lt;tag&gt;&amp;&quot;quote&quot;'), true);
+
+  const jsonPreview = buildJsonFeedPreview(source, [normalized]);
+  const parsed = JSON.parse(jsonPreview) as { version: string; items: Array<{ id: string }> };
+  assert.equal(parsed.version, 'https://jsonfeed.org/version/1.1');
+  assert.equal(parsed.items[0]?.id, normalized.id);
 });

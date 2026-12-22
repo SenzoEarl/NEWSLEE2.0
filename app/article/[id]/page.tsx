@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { ArticleImage } from '@/components/ArticleImage';
+import { ArticleSourceActions } from '@/components/ArticleSourceActions';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
 import { formatRelativeTime, formatTierLabel, formatUtcDate } from '@/lib/format';
-import { getNewsById, queryNews } from '@/lib/news';
+import { getNewsById, getPublicSourceById, queryNews } from '@/lib/news';
 import { sanitizeHtml } from '@/lib/sanitize';
 
 export const dynamic = 'force-dynamic';
@@ -40,6 +41,9 @@ export default async function ArticlePage(context: {
   if (!article) {
     notFound();
   }
+
+  const source = getPublicSourceById(article.sourceId);
+  const sourceType = source?.type ?? 'rss';
 
   const related = queryNews({ category: article.category, limit: 4 }).items.filter(
     (a) => a.id !== article.id
@@ -88,7 +92,9 @@ export default async function ArticlePage(context: {
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534e]">
               <span className="font-medium capitalize text-[#1e3a8a]">{article.category}</span>
               <span aria-hidden="true">·</span>
-              <span>{article.sourceName}</span>
+              <Link href={`/sources/${article.sourceId}`} className="hover:text-[#1c1917] hover:underline">
+                {article.sourceName}
+              </Link>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{formatRelativeTime(article.publishedAt)}</span>
               {article.isStale && (
@@ -130,15 +136,11 @@ export default async function ArticlePage(context: {
             />
 
             <div className="mt-10 border-t border-[#e4dfd6] pt-6">
-              <a
-                href={article.canonicalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 border border-[#1c1917] px-4 py-2 text-xs font-medium text-[#1c1917] transition-colors hover:bg-[#1c1917] hover:text-[#fbf9f5]"
-              >
-                Read original source
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              <ArticleSourceActions
+                sourceId={article.sourceId}
+                sourceType={sourceType}
+                canonicalUrl={article.canonicalUrl}
+              />
             </div>
           </article>
 
@@ -149,7 +151,15 @@ export default async function ArticlePage(context: {
               <dl className="mt-3 divide-y divide-[#e4dfd6] border-t border-b border-[#e4dfd6] text-xs">
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#78716c]">Source</dt>
-                  <dd className="text-right font-medium text-[#1c1917]">{article.sourceName}</dd>
+                  <dd className="text-right font-medium text-[#1e3a8a]">
+                    <Link href={`/sources/${article.sourceId}`} className="hover:underline">
+                      {article.sourceName}
+                    </Link>
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4 py-2.5">
+                  <dt className="text-[#78716c]">Adapter</dt>
+                  <dd className="text-right font-mono uppercase text-[#1c1917]">{sourceType}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#78716c]">Tier</dt>

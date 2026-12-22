@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
+import { AdminSourceViewerModal } from '@/components/AdminSourceViewerModal';
 import { DestructiveDialog } from '@/components/DestructiveDialog';
 import { adminFetch } from '@/lib/admin-client';
 import { formatRelativeTime, formatTierLabel } from '@/lib/format';
 import type { SourceRecord } from '@/lib/schemas';
+import { getSourceTypeBehavior } from '@/lib/source-links';
 
 interface AdminSourcesContentProps {
   csrfToken: string;
@@ -18,6 +20,7 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [fullDetailId, setFullDetailId] = useState<string | null>(null);
+  const [viewingSource, setViewingSource] = useState<SourceRecord | null>(null);
 
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -267,19 +270,34 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
         {sources.map((src) => {
           const isExpanded = expandedId === src.id;
           const isFull = fullDetailId === src.id;
+          const behavior = getSourceTypeBehavior(src.type);
           return (
             <div key={src.id} className="p-4">
               {/* Level 1: name and status */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium text-sm text-[#0f172a]">{src.name}</p>
+                  <button
+                    type="button"
+                    onClick={() => setViewingSource(src)}
+                    className="text-left font-medium text-sm text-[#0f172a] hover:text-[#1e3a8a] hover:underline"
+                  >
+                    {src.name}
+                  </button>
                   <p className="text-xs text-[#64748b]">
-                    {src.enabled ? 'Enabled' : 'Paused'} · Status: {src.lastStatus} ·{' '}
+                    {behavior.label} · {src.enabled ? 'Enabled' : 'Paused'} · Status: {src.lastStatus} ·{' '}
                     <span className="font-mono tabular-nums">{src.articleCount}</span> cached
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewingSource(src)}
+                    className="inline-flex items-center gap-1 border border-[#0f172a] px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#0f172a] hover:text-white"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {behavior.shortAction}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void triggerIngest(src.id)}
@@ -313,7 +331,15 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
                   <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="sm:col-span-2">
                       <dt className="text-[#64748b]">Endpoint URL</dt>
-                      <dd className="mt-0.5 break-all font-mono text-[#0f172a]">{src.url}</dd>
+                      <dd className="mt-0.5 break-all font-mono text-[#1e3a8a]">
+                        <button
+                          type="button"
+                          onClick={() => setViewingSource(src)}
+                          className="text-left hover:underline"
+                        >
+                          {src.url}
+                        </button>
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-[#64748b]">Tier / Last fetch</dt>
@@ -374,6 +400,13 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
           );
         })}
       </div>
+
+      {viewingSource && (
+        <AdminSourceViewerModal
+          source={viewingSource}
+          onClose={() => setViewingSource(null)}
+        />
+      )}
     </div>
   );
 }

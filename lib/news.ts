@@ -113,3 +113,21 @@ export function listPublicSources(): PublicSource[] {
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+export function getPublicSourceById(id: string): PublicSource | null {
+  if (!id || id.length > 64) return null;
+  const s = getStore().sources.get(id);
+  if (!s) return null;
+  return {
+    id: s.id,
+    name: s.name,
+    type: s.type,
+    tier: s.tier,
+    category: s.category,
+    language: s.language,
+    enabled: s.enabled,
+    lastFetchAt: s.lastFetchAt,
+    lastStatus: s.lastStatus,
+    articleCount: s.articleCount,
+  };
+}
