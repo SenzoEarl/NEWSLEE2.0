@@ -30,6 +30,7 @@ export default function SourcesPage() {
             <thead>
               <tr className="border-b border-[#e4dfd6] bg-[#f4f0e8]/70 text-xs font-medium text-[#57534e]">
                 <th className="px-4 py-3">Source</th>
+                <th className="px-4 py-3">Country</th>
                 <th className="px-4 py-3">Topic</th>
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3">Tier</th>
@@ -49,6 +50,7 @@ export default function SourcesPage() {
                         {src.name}
                       </Link>
                     </td>
+                    <td className="px-4 py-3.5 font-mono text-xs uppercase text-[#1c1917]">{src.country}</td>
                     <td className="px-4 py-3.5 capitalize text-[#44403c]">{src.category}</td>
                     <td className="px-4 py-3.5 font-mono text-xs uppercase text-[#57534e]">{src.type}</td>
                     <td className="px-4 py-3.5 text-xs text-[#44403c]">{formatTierLabel(src.tier)}</td>

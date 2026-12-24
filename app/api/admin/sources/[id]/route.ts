@@ -5,6 +5,7 @@
 import { writeAuditEvent } from '@/lib/audit';
 import { requireAdminSession } from '@/lib/auth';
 import { NotFoundError, ValidationError, okResponse, toApiResponse } from '@/lib/errors';
+import { normalizeCountryCode } from '@/lib/countries';
 import { getCorrelationId } from '@/lib/logger';
 import { DestructiveConfirmSchema, SourceUpdateSchema } from '@/lib/schemas';
 import { validateUrlSchemeAndHost } from '@/lib/ssrf';
@@ -31,6 +32,7 @@ export async function PATCH(
     const updated = {
       ...source,
       ...parsed,
+      ...(parsed.country ? { country: normalizeCountryCode(parsed.country) } : {}),
       updatedAt: new Date().toISOString(),
     };
     store.sources.set(id, updated);

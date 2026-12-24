@@ -38,6 +38,7 @@ const EnvSchema = z.object({
   GEMINI_API_KEY: optionalString,
   AI_MODEL: optionalString,
   NEWSAPI_API_KEY: optionalString,
+  MEDIASTACK_API_KEY: optionalString,
 });
 
 export interface AppConfig {
@@ -52,6 +53,7 @@ export interface AppConfig {
   aiModel: string | null;
   geminiApiKey: string | null;
   newsapiApiKey: string | null;
+  mediaStackApiKey: string | null;
   qstashSigningKey: string | null;
   qstashNextSigningKey: string | null;
   hasExternalDb: boolean;
@@ -129,6 +131,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     aiModel: data.AI_MODEL?.trim() || null,
     geminiApiKey: data.GEMINI_API_KEY?.trim() || null,
     newsapiApiKey: data.NEWSAPI_API_KEY?.trim() || null,
+    mediaStackApiKey: data.MEDIASTACK_API_KEY?.trim() || null,
     qstashSigningKey: data.QSTASH_CURRENT_SIGNING_KEY?.trim() || null,
     qstashNextSigningKey: data.QSTASH_NEXT_SIGNING_KEY?.trim() || null,
     hasExternalDb: Boolean(data.DATABASE_URL?.trim()),

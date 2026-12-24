@@ -24,6 +24,7 @@ export function extractItemsFromJsonFeed(raw: string): RawFeedItem[] {
     const obj = parsed as Record<string, unknown>;
     if (Array.isArray(obj.items)) candidates = obj.items;
     else if (Array.isArray(obj.articles)) candidates = obj.articles;
+    else if (Array.isArray(obj.data)) candidates = obj.data;
   }
 
   const items: RawFeedItem[] = [];
@@ -42,7 +43,7 @@ export function extractItemsFromJsonFeed(raw: string): RawFeedItem[] {
       rec.source && typeof rec.source === 'object'
         ? (rec.source as Record<string, unknown>)
         : null;
-    const sourceName = sourceObj ? readString(sourceObj, 'name') : null;
+    const sourceName = sourceObj ? readString(sourceObj, 'name') : (typeof rec.source === 'string' ? rec.source : null);
 
     items.push({
       title,
@@ -59,12 +60,14 @@ export function extractItemsFromJsonFeed(raw: string): RawFeedItem[] {
         readString(rec, 'banner_image') ??
         readString(rec, 'urlToImage'),
       author: firstAuthor ?? readString(rec, 'author') ?? sourceName,
+      category: readString(rec, 'category'),
+      country: readString(rec, 'country'),
       tags: Array.isArray(rec.tags)
         ? rec.tags.filter((t): t is string => typeof t === 'string')
         : sourceName
           ? [sourceName]
           : [],
-      publishedAt: readString(rec, 'date_published') ?? readString(rec, 'publishedAt'),
+      publishedAt: readString(rec, 'date_published') ?? readString(rec, 'publishedAt') ?? readString(rec, 'published_at'),
     });
   }
 

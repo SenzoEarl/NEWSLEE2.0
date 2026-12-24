@@ -1,15 +1,17 @@
 /**
  * GET /api/v1/news/stream — Server-Sent Events stream emitting news.batch events.
- * Supports Last-Event-ID / cursor replay, 15s heartbeat, and bounded duration for serverless runtimes.
+ * Triggers coalesced live feed synchronization while connected so real-time dispatches flow continuously.
  */
 
 import { authorizePublicRequest } from '@/lib/auth';
 import {
   CORRELATION_HEADER_NAME,
+  LIVE_SYNC_INTERVAL_MS,
   SSE_HEARTBEAT_MS,
   SSE_MAX_DURATION_MS,
 } from '@/lib/constants';
 import { toApiResponse } from '@/lib/errors';
+import { syncAllEnabledSourcesIfNeeded } from '@/lib/ingestion';
 import { getCorrelationId } from '@/lib/logger';
 import { getReplayBatchesSince, getStore } from '@/lib/store';
 
@@ -27,11 +29,13 @@ export async function GET(request: Request) {
     const encoder = new TextEncoder();
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let syncTimer: ReturnType<typeof setInterval> | null = null;
     let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (pollTimer) clearInterval(pollTimer);
+      if (syncTimer) clearInterval(syncTimer);
       if (stopTimer) clearTimeout(stopTimer);
     };
 
@@ -52,6 +56,8 @@ export async function GET(request: Request) {
           sendEvent('connected', { feedSeq: getStore().feedSeq, replayCount: 0 });
         }
 
+        void syncAllEnabledSourcesIfNeeded(correlationId);
+
         pollTimer = setInterval(() => {
           const nextBatches = getReplayBatchesSince(lastSeq);
           for (const batch of nextBatches) {
@@ -59,6 +65,10 @@ export async function GET(request: Request) {
             sendEvent('news.batch', batch, batch.seq);
           }
         }, 3000);
+
+        syncTimer = setInterval(() => {
+          void syncAllEnabledSourcesIfNeeded(correlationId);
+        }, LIVE_SYNC_INTERVAL_MS);
 
         heartbeatTimer = setInterval(() => {
           controller.enqueue(encoder.encode(`: heartbeat ${Date.now()}\n\n`));

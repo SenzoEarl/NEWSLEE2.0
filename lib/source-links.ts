@@ -188,6 +188,7 @@ export function buildJsonFeedPreview(
       language: a.language,
       _newslee: {
         tier: a.sourceTier,
+        country: a.country,
         isStale: a.isStale,
         readingTimeMinutes: a.readingTimeMinutes,
       },

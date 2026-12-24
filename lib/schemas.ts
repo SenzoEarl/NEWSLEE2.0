@@ -61,6 +61,7 @@ export const ArticleSchema = z.object({
   category: z.string().min(1).max(64),
   tags: z.array(z.string().max(48)).max(12),
   language: z.string().min(2).max(12),
+  country: z.string().trim().min(2).max(12).default('global'),
   publishedAt: z.string().datetime(),
   fetchedAt: z.string().datetime(),
   readingTimeMinutes: z.number().int().min(1).max(60),
@@ -76,6 +77,7 @@ export const NewsQuerySchema = z
     category: z.string().trim().max(64).optional(),
     tier: SourceTierSchema.optional(),
     language: z.string().trim().max(12).optional(),
+    country: z.string().trim().max(12).optional(),
     since: z.string().datetime().optional(),
     cursor: z.string().trim().max(256).optional(),
     limit: z.coerce.number().int().min(1).max(MAX_NEWS_LIMIT).default(20),
@@ -104,6 +106,7 @@ export const SourceCreateSchema = z
     tier: SourceTierSchema.default('tier1'),
     category: z.string().trim().min(2).max(64),
     language: z.string().trim().min(2).max(12).default('en'),
+    country: z.string().trim().min(2).max(12).default('global'),
     scheduleMinutes: z.number().int().min(5).max(1440).default(15),
     enabled: z.boolean().default(true),
     headers: z.record(z.string().max(64), z.string().max(256)).default({}),
@@ -123,6 +126,7 @@ export const SourceRecordSchema = z.object({
   tier: SourceTierSchema,
   category: z.string(),
   language: z.string(),
+  country: z.string().default('global'),
   scheduleMinutes: z.number().int(),
   enabled: z.boolean(),
   headers: z.record(z.string(), z.string()),
@@ -145,6 +149,7 @@ export const PublicSourceSchema = SourceRecordSchema.pick({
   tier: true,
   category: true,
   language: true,
+  country: true,
   enabled: true,
   lastFetchAt: true,
   lastStatus: true,
@@ -152,6 +157,16 @@ export const PublicSourceSchema = SourceRecordSchema.pick({
 });
 
 export type PublicSource = z.infer<typeof PublicSourceSchema>;
+
+export const CountrySummarySchema = z.object({
+  code: z.string().min(2).max(12),
+  name: z.string().min(1).max(120),
+  region: z.string().min(1).max(64),
+  articleCount: z.number().int().nonnegative(),
+  sourceCount: z.number().int().nonnegative(),
+});
+
+export type CountrySummary = z.infer<typeof CountrySummarySchema>;
 
 export const LoginSchema = z
   .object({

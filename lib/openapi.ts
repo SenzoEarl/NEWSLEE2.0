@@ -36,6 +36,8 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
             contentHtml: { type: 'string' },
             canonicalUrl: { type: 'string', format: 'uri' },
             category: { type: 'string', enum: TOPIC_SLUGS },
+            language: { type: 'string' },
+            country: { type: 'string', description: 'ISO 3166-1 alpha-2 lowercase code or global' },
             publishedAt: { type: 'string', format: 'date-time' },
             fetchedAt: { type: 'string', format: 'date-time' },
             isStale: { type: 'boolean' },
@@ -71,10 +73,17 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
             { name: 'category', in: 'query', schema: { type: 'string', enum: TOPIC_SLUGS } },
             { name: 'tier', in: 'query', schema: { type: 'string', enum: ['tier1', 'tier2', 'tier3'] } },
             { name: 'language', in: 'query', schema: { type: 'string' } },
+            { name: 'country', in: 'query', schema: { type: 'string' } },
             { name: 'cursor', in: 'query', schema: { type: 'string' } },
             { name: 'limit', in: 'query', schema: { type: 'integer', maximum: 50, default: 20 } },
           ],
           responses: { '200': { description: 'Paginated news page' }, '429': { description: 'Rate limited' } },
+        },
+      },
+      '/api/v1/news/sync': {
+        post: {
+          summary: 'Trigger coalesced real-time feed sync across enabled sources (45s cooldown)',
+          responses: { '200': { description: 'Sync summary' }, '429': { description: 'Rate limited' } },
         },
       },
       '/api/v1/news/{id}': {
@@ -88,6 +97,17 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
         get: {
           summary: 'Server-Sent Events stream emitting news.batch events with Last-Event-ID replay',
           responses: { '200': { description: 'text/event-stream' } },
+        },
+      },
+      '/api/v1/countries': {
+        get: {
+          summary: 'List ISO countries enriched with live active source and cached article counts',
+          parameters: [
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'activeOnly', in: 'query', schema: { type: 'string', enum: ['0', '1', 'true', 'false'] } },
+            { name: 'refresh', in: 'query', schema: { type: 'string', enum: ['0', '1', 'true', 'false'] } },
+          ],
+          responses: { '200': { description: 'Country directory and live counts' } },
         },
       },
       '/api/v1/sources': {

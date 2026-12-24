@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { writeAuditEvent } from '@/lib/audit';
 import { requireAdminSession } from '@/lib/auth';
 import { ConflictError, okResponse, toApiResponse } from '@/lib/errors';
+import { normalizeCountryCode } from '@/lib/countries';
 import { getCorrelationId } from '@/lib/logger';
 import { SourceCreateSchema, type SourceRecord } from '@/lib/schemas';
 import { validateUrlSchemeAndHost } from '@/lib/ssrf';
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
       tier: parsed.tier,
       category: parsed.category.toLowerCase(),
       language: parsed.language.toLowerCase(),
+      country: normalizeCountryCode(parsed.country),
       scheduleMinutes: parsed.scheduleMinutes,
       enabled: parsed.enabled,
       headers: parsed.headers,

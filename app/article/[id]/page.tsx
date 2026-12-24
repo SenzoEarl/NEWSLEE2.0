@@ -6,6 +6,7 @@ import { ArticleImage } from '@/components/ArticleImage';
 import { ArticleSourceActions } from '@/components/ArticleSourceActions';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
+import { getCountryName } from '@/lib/countries';
 import { formatRelativeTime, formatTierLabel, formatUtcDate } from '@/lib/format';
 import { getNewsById, getPublicSourceById, queryNews } from '@/lib/news';
 import { sanitizeHtml } from '@/lib/sanitize';
@@ -92,6 +93,8 @@ export default async function ArticlePage(context: {
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534e]">
               <span className="font-medium capitalize text-[#1e3a8a]">{article.category}</span>
               <span aria-hidden="true">·</span>
+              <span className="font-mono uppercase text-[#1c1917]">{article.country}</span>
+              <span aria-hidden="true">·</span>
               <Link href={`/sources/${article.sourceId}`} className="hover:text-[#1c1917] hover:underline">
                 {article.sourceName}
               </Link>
@@ -160,6 +163,12 @@ export default async function ArticlePage(context: {
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#78716c]">Adapter</dt>
                   <dd className="text-right font-mono uppercase text-[#1c1917]">{sourceType}</dd>
+                </div>
+                <div className="flex justify-between gap-4 py-2.5">
+                  <dt className="text-[#78716c]">Country</dt>
+                  <dd className="text-right text-[#1c1917]">
+                    {getCountryName(article.country)} ({article.country.toUpperCase()})
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#78716c]">Tier</dt>

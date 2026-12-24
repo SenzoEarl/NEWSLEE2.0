@@ -43,7 +43,9 @@ export async function GET(
     if (wantsLive && !placeholder) {
       try {
         const adapter = getSourceAdapter(source.type);
-        const fetched = await adapter.fetch(source, buildProviderHeaders(source));
+        const { headers: providerHeaders, resolvedUrl } = buildProviderHeaders(source);
+        const fetchSource = resolvedUrl !== source.url ? { ...source, url: resolvedUrl } : source;
+        const fetched = await adapter.fetch(fetchSource, providerHeaders);
         if (!fetched.notModified && fetched.items.length > 0) {
           items = adapter.parse(fetched.items, source).slice(0, 25);
           mode = 'live';
@@ -61,14 +63,15 @@ export async function GET(
     const headerNames = Object.keys(source.headers);
     const hasProviderKey =
       source.type === 'provider' &&
-      (Boolean(getConfig().newsapiApiKey && source.url.includes('newsapi')) ||
+      (Boolean((getConfig().newsapiApiKey && source.url.includes('newsapi')) || (getConfig().mediaStackApiKey && source.url.includes('mediastack'))) ||
         Array.from(getStore().providerKeys.values()).some((k) => {
           const provLower = k.provider.toLowerCase();
           return (
             source.name.toLowerCase().includes(provLower) ||
             provLower.includes(source.name.toLowerCase()) ||
             source.url.toLowerCase().includes(provLower) ||
-            (source.url.toLowerCase().includes('newsapi') && provLower.includes('newsapi'))
+            (source.url.toLowerCase().includes('newsapi') && provLower.includes('newsapi')) ||
+            (source.url.toLowerCase().includes('mediastack') && provLower.includes('mediastack'))
           );
         }));
 

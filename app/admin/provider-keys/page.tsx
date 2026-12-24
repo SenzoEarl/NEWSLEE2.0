@@ -101,6 +101,16 @@ function AdminProviderKeysContent({ csrfToken }: { csrfToken: string }) {
             >
               NewsAPI (newsapi.org)
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProvider('Mediastack');
+                setLabel('Mediastack Global Wire');
+              }}
+              className="border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#e2e8f0]"
+            >
+              Mediastack (mediastack.com)
+            </button>
           </div>
         </div>
 

@@ -35,6 +35,11 @@ export function queryNews(input: Partial<NewsQuery>, nowMs = Date.now()): NewsPa
     const lang = input.language.toLowerCase();
     filtered = filtered.filter((a) => a.language.toLowerCase() === lang);
   }
+  if (input.country) {
+    const rawCountry = input.country.trim().toLowerCase();
+    const country = rawCountry === 'uk' ? 'gb' : rawCountry;
+    filtered = filtered.filter((a) => a.country.toLowerCase() === country);
+  }
   if (input.since) {
     const sinceMs = Date.parse(input.since);
     if (Number.isFinite(sinceMs)) {
@@ -48,6 +53,7 @@ export function queryNews(input: Partial<NewsQuery>, nowMs = Date.now()): NewsPa
         a.title.toLowerCase().includes(term) ||
         a.summary.toLowerCase().includes(term) ||
         a.sourceName.toLowerCase().includes(term) ||
+        a.country.toLowerCase().includes(term) ||
         a.tags.some((t) => t.toLowerCase().includes(term))
     );
   }
@@ -106,6 +112,7 @@ export function listPublicSources(): PublicSource[] {
       tier: s.tier,
       category: s.category,
       language: s.language,
+      country: s.country,
       enabled: s.enabled,
       lastFetchAt: s.lastFetchAt,
       lastStatus: s.lastStatus,
@@ -125,6 +132,7 @@ export function getPublicSourceById(id: string): PublicSource | null {
     tier: s.tier,
     category: s.category,
     language: s.language,
+    country: s.country,
     enabled: s.enabled,
     lastFetchAt: s.lastFetchAt,
     lastStatus: s.lastStatus,

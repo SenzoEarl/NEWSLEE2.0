@@ -14,6 +14,7 @@ import {
   NEWS_INDEX_MAX_ITEMS,
   RECOMMENDATION_CACHE_TTL_SECONDS,
   SSE_REPLAY_WINDOW_SIZE,
+  type CountryMeta,
 } from './constants';
 import type {
   AdminSettings,
@@ -155,6 +156,8 @@ interface StoreState {
   sseReplayBuffer: FeedBatchEvent[];
   rateLimits: Map<string, { count: number; resetAtMs: number }>;
   recommendationCache: Map<string, { response: RecommendationResponse; expiresAtMs: number }>;
+  countriesDirectoryCache: { entries: CountryMeta[]; expiresAtMs: number } | null;
+  lastLiveSyncAtMs: number;
   circuitBreakers: Map<string, CircuitBreakerState>;
   inFlightSources: Set<string>;
 }
@@ -211,6 +214,18 @@ function createInitialState(): StoreState {
       createdAt: nowIso,
     });
   }
+  if (cfg.mediaStackApiKey) {
+    const enc = encryptSecret(cfg.mediaStackApiKey, cfg.encryptionKey);
+    const masked = maskSecretHint(cfg.mediaStackApiKey);
+    providerKeys.set('pk_mediastack_env', {
+      id: 'pk_mediastack_env',
+      provider: 'Mediastack',
+      label: 'Environment Mediastack Key',
+      encryptedValue: enc,
+      maskedHint: masked,
+      createdAt: nowIso,
+    });
+  }
 
   return {
     adminUsers: new Map(),
@@ -247,6 +262,8 @@ function createInitialState(): StoreState {
     sseReplayBuffer: [initialBatch],
     rateLimits: new Map(),
     recommendationCache: new Map(),
+    countriesDirectoryCache: null,
+    lastLiveSyncAtMs: 0,
     circuitBreakers: new Map(),
     inFlightSources: new Set(),
   };
@@ -282,14 +299,18 @@ export function writeArticlesToCache(
   articles: Article[],
   sourceId: string,
   options?: { nowMs?: number; freshSeconds?: number; totalTtlSeconds?: number }
-): { seq: number; writtenIds: string[] } {
+): { seq: number; writtenIds: string[]; newIds: string[] } {
   const store = getStore();
   const nowMs = options?.nowMs ?? Date.now();
   const freshMs = (options?.freshSeconds ?? CACHE_FRESH_SECONDS) * 1000;
   const ttlMs = (options?.totalTtlSeconds ?? CACHE_TOTAL_TTL_SECONDS) * 1000;
   const writtenIds: string[] = [];
+  const newIds: string[] = [];
 
   for (const article of articles) {
+    if (!store.newsArticles.has(article.id)) {
+      newIds.push(article.id);
+    }
     store.newsArticles.set(article.id, {
       article: { ...article, isStale: false },
       storedAtMs: nowMs,
@@ -318,20 +339,22 @@ export function writeArticlesToCache(
     }
   }
 
-  store.feedSeq += 1;
-  const batch: FeedBatchEvent = {
-    seq: store.feedSeq,
-    emittedAt: new Date(nowMs).toISOString(),
-    sourceId,
-    articleIds: writtenIds,
-    count: writtenIds.length,
-  };
-  store.sseReplayBuffer.push(batch);
-  if (store.sseReplayBuffer.length > SSE_REPLAY_WINDOW_SIZE) {
-    store.sseReplayBuffer.shift();
+  if (newIds.length > 0) {
+    store.feedSeq += 1;
+    const batch: FeedBatchEvent = {
+      seq: store.feedSeq,
+      emittedAt: new Date(nowMs).toISOString(),
+      sourceId,
+      articleIds: newIds,
+      count: newIds.length,
+    };
+    store.sseReplayBuffer.push(batch);
+    if (store.sseReplayBuffer.length > SSE_REPLAY_WINDOW_SIZE) {
+      store.sseReplayBuffer.shift();
+    }
   }
 
-  return { seq: store.feedSeq, writtenIds };
+  return { seq: store.feedSeq, writtenIds, newIds };
 }
 
 export function markSourceArticlesStale(sourceId: string): void {

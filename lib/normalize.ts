@@ -61,7 +61,7 @@ export function parsePublishedAt(rawDate: string | null | undefined): string {
 
 export function normalizeFeedItem(
   item: RawFeedItem,
-  source: Pick<SourceRecord, 'id' | 'name' | 'tier' | 'category' | 'language'>,
+  source: Pick<SourceRecord, 'id' | 'name' | 'tier' | 'category' | 'language'> & { country?: string },
   fetchedAtIso = new Date().toISOString()
 ): Article {
   const canonicalUrl = normalizeCanonicalUrl(item.url);
@@ -71,6 +71,8 @@ export function normalizeFeedItem(
   const summarySource = item.summary ?? contentHtml;
   const summary = stripHtmlToText(summarySource, 380);
   const fullText = stripHtmlToText(contentHtml, 10_000);
+  const rawCountry = (item.country ?? source.country ?? 'global').trim().toLowerCase();
+  const normalizedCountry = rawCountry === 'uk' ? 'gb' : rawCountry || 'global';
 
   return {
     id: computeArticleId(canonicalUrl, source.id),
@@ -90,6 +92,7 @@ export function normalizeFeedItem(
       .filter(Boolean)
       .slice(0, 12),
     language: source.language,
+    country: normalizedCountry,
     publishedAt: parsePublishedAt(item.publishedAt),
     fetchedAt: fetchedAtIso,
     readingTimeMinutes: estimateReadingTimeMinutes(`${summary} ${fullText}`),

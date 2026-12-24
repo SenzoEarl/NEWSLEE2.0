@@ -61,6 +61,8 @@ export function SourceDetailClient({
           <span aria-hidden="true">·</span>
           <span className="capitalize">{source.category}</span>
           <span aria-hidden="true">·</span>
+          <span className="font-mono uppercase text-[#1c1917]">{source.country}</span>
+          <span aria-hidden="true">·</span>
           <span>{formatTierLabel(source.tier)}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono uppercase">{source.language}</span>

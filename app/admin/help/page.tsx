@@ -105,23 +105,32 @@ export default function AdminHelpPage() {
             </div>
           </section>
 
-          {/* Section 3: Provider Keys & NewsAPI */}
+          {/* Section 3: Provider Keys & NewsAPI / Mediastack */}
           <section className="space-y-4 border border-[#e2e8f0] bg-white p-6 shadow-sm">
             <div className="flex items-center gap-2 border-b border-[#e2e8f0] pb-3">
               <KeyRound className="h-5 w-5 text-[#1e3a8a]" />
-              <h3 className="font-serif text-lg font-medium text-[#0f172a]">3. Provider Keys & NewsAPI Integration</h3>
+              <h3 className="font-serif text-lg font-medium text-[#0f172a]">3. Provider Keys &amp; Upstream APIs (NewsAPI &amp; Mediastack)</h3>
             </div>
             <p className="text-xs text-[#475569]">
               Provider keys are encrypted at rest using AES-256-GCM with your `APP_ENCRYPTION_KEY`. The database only stores masked hints (e.g. `news...1234`).
             </p>
-            <div className="space-y-2">
-              <h4 className="font-medium text-[#0f172a]">How to add a NewsAPI key:</h4>
-              <ol className="list-inside list-decimal space-y-1 text-xs text-[#475569]">
-                <li>Register a free developer account at <code className="bg-[#f1f5f9] px-1 py-0.5">newsapi.org/register</code>.</li>
-                <li>Go to <strong>Provider Keys</strong> in the Admin Console and click <strong>&quot;NewsAPI Preset&quot;</strong>.</li>
-                <li>Paste your 32-character API key. It will be encrypted securely.</li>
-                <li>Alternatively, set environment variable <code className="bg-[#f1f5f9] px-1 py-0.5">NEWSAPI_API_KEY</code>.</li>
-              </ol>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2 border border-[#f1f5f9] bg-[#f8fafc] p-4">
+                <h4 className="font-semibold text-[#0f172a]">NewsAPI Integration</h4>
+                <ol className="list-inside list-decimal space-y-1 text-xs text-[#475569]">
+                  <li>Get key at <code className="bg-white px-1">newsapi.org/register</code>.</li>
+                  <li>Click <strong>NewsAPI Preset</strong> in Provider Keys.</li>
+                  <li>Alternatively set env <code className="bg-white px-1">NEWSAPI_API_KEY</code>.</li>
+                </ol>
+              </div>
+              <div className="space-y-2 border border-[#f1f5f9] bg-[#f8fafc] p-4">
+                <h4 className="font-semibold text-[#0f172a]">Mediastack Integration</h4>
+                <ol className="list-inside list-decimal space-y-1 text-xs text-[#475569]">
+                  <li>Get key at <code className="bg-white px-1">mediastack.com</code>.</li>
+                  <li>Click <strong>Mediastack Preset</strong> in Provider Keys.</li>
+                  <li>Alternatively set env <code className="bg-white px-1">MEDIASTACK_API_KEY</code>.</li>
+                </ol>
+              </div>
             </div>
           </section>
 
@@ -154,9 +163,9 @@ export default function AdminHelpPage() {
               </div>
             </div>
             <div className="rounded border border-[#cbd5e1] bg-[#0f172a] p-4 text-[#f8fafc]">
-              <p className="mb-2 text-xs font-mono text-[#94a3b8]"># Example cURL Request to Public API</p>
+              <p className="mb-2 text-xs font-mono text-[#94a3b8]"># Example cURL Request to Public API (with Country Filter)</p>
               <pre className="overflow-x-auto font-mono text-xs text-[#e2e8f0]">
-{`curl -X GET "https://newslee.example.com/api/v1/news?category=markets&limit=10" \\
+{`curl -X GET "https://newslee.example.com/api/v1/news?country=za&category=markets&limit=10" \\
   -H "Authorization: Bearer nsk_live_abc123..."`}
               </pre>
             </div>
@@ -181,18 +190,23 @@ export default function AdminHelpPage() {
             </div>
           </section>
 
-          {/* Section 6: Real-time SSE Stream */}
+          {/* Section 6: Real-time SSE Stream & Sync */}
           <section className="space-y-4 border border-[#e2e8f0] bg-white p-6 shadow-sm">
             <div className="flex items-center gap-2 border-b border-[#e2e8f0] pb-3">
               <Zap className="h-5 w-5 text-[#1e3a8a]" />
-              <h3 className="font-serif text-lg font-medium text-[#0f172a]">6. Real-Time SSE Stream Endpoint</h3>
+              <h3 className="font-serif text-lg font-medium text-[#0f172a]">6. Real-Time SSE Stream &amp; Countries Directory</h3>
             </div>
             <p className="text-xs text-[#475569]">
-              Clients and browser dashboards can connect to the Server-Sent Events stream for live updates without polling:
+              The home edition continuously pulls fresh dispatches across all enabled feeds via coalesced 45-second background sync and pushes live updates over SSE. Query <code className="bg-[#f1f5f9] px-1">/api/v1/countries</code> for ISO country codes and live article counts.
             </p>
-            <code className="block bg-[#f8fafc] p-3 font-mono text-xs text-[#0f172a] border border-[#e2e8f0]">
-              GET /api/v1/news/stream?cursor=1
-            </code>
+            <div className="space-y-2">
+              <code className="block bg-[#f8fafc] p-3 font-mono text-xs text-[#0f172a] border border-[#e2e8f0]">
+                GET /api/v1/news/stream?cursor=1
+              </code>
+              <code className="block bg-[#f8fafc] p-3 font-mono text-xs text-[#0f172a] border border-[#e2e8f0]">
+                GET /api/v1/countries?activeOnly=1
+              </code>
+            </div>
           </section>
         </div>
       )}

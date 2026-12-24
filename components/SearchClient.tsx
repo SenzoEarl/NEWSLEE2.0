@@ -1,15 +1,15 @@
 /**
- * Live search client with deterministic scoped recommendations.
+ * Live search client with country filtering and deterministic scoped recommendations.
  */
 
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
-import type { Article } from '@/lib/schemas';
+import type { Article, CountrySummary } from '@/lib/schemas';
 import { formatRelativeTime } from '@/lib/format';
-import { TOPICS } from '@/lib/constants';
+import { COUNTRIES, TOPICS } from '@/lib/constants';
 
 interface SearchClientProps {
   initialArticles: Article[];
@@ -24,6 +24,10 @@ interface RecommendationRow {
 export function SearchClient({ initialArticles }: SearchClientProps) {
   const [query, setQuery] = useState('');
   const [selectedTopic, setSelectedTopic] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState('');
+  const [countries, setCountries] = useState<CountrySummary[]>(() =>
+    COUNTRIES.map((c) => ({ ...c, articleCount: 0, sourceCount: 0 }))
+  );
   const [results, setResults] = useState<Article[]>(initialArticles);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,13 +35,31 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
   const [recMode, setRecMode] = useState<string | null>(null);
   const [recLoading, setRecLoading] = useState(false);
 
-  const runSearch = async (term: string, category: string) => {
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/countries', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json: { data?: { countries: CountrySummary[] } }) => {
+        if (active && json.data?.countries) {
+          setCountries(json.data.countries);
+        }
+      })
+      .catch(() => {
+        // Keep static country fallback if countries API is momentarily unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const runSearch = async (term: string, category: string, country: string) => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ limit: '25' });
       if (term.trim()) params.set('q', term.trim());
       if (category) params.set('category', category);
+      if (country) params.set('country', country);
       const res = await fetch(`/api/v1/news?${params.toString()}`, { cache: 'no-store' });
       const json = (await res.json()) as {
         data?: { items: Article[] };
@@ -56,7 +78,7 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void runSearch(query, selectedTopic);
+    void runSearch(query, selectedTopic, selectedCountry);
   };
 
   const loadRecommendations = async () => {
@@ -102,6 +124,28 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
                 className="w-full border border-[#d6cebe] bg-white py-2.5 pl-10 pr-4 text-sm text-[#1c1917] placeholder:text-[#a8a29e]"
               />
             </div>
+
+            <label className="flex items-center">
+              <span className="sr-only">Filter by country</span>
+              <select
+                aria-label="Filter by country"
+                value={selectedCountry}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSelectedCountry(next);
+                  void runSearch(query, selectedTopic, next);
+                }}
+                className="h-full border border-[#d6cebe] bg-white px-3 py-2.5 text-xs text-[#1c1917]"
+              >
+                <option value="">All countries</option>
+                {countries.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name} ({c.code.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <button
               type="submit"
               disabled={loading}
@@ -116,7 +160,7 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
               type="button"
               onClick={() => {
                 setSelectedTopic('');
-                void runSearch(query, '');
+                void runSearch(query, '', selectedCountry);
               }}
               className={`px-3 py-1.5 text-xs font-medium transition-colors ${
                 selectedTopic === ''
@@ -132,7 +176,7 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
                 type="button"
                 onClick={() => {
                   setSelectedTopic(t.slug);
-                  void runSearch(query, t.slug);
+                  void runSearch(query, t.slug, selectedCountry);
                 }}
                 className={`px-3 py-1.5 text-xs font-medium transition-colors ${
                   selectedTopic === t.slug
@@ -161,7 +205,7 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
             <div className="border border-[#e4dfd6] bg-[#f4f0e8]/50 px-6 py-12 text-center">
               <p className="font-serif text-lg text-[#1c1917]">No matching articles</p>
               <p className="mt-1 text-sm text-[#57534e]">
-                Try a broader term or clear the topic filter.
+                Try a broader term or clear the topic and country filters.
               </p>
             </div>
           ) : (
@@ -170,6 +214,8 @@ export function SearchClient({ initialArticles }: SearchClientProps) {
                 <li key={article.id} className="py-5">
                   <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#57534e]">
                     <span className="font-medium capitalize text-[#1e3a8a]">{article.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono uppercase text-[#1c1917]">{article.country}</span>
                     <span aria-hidden="true">·</span>
                     <span>{article.sourceName}</span>
                     <span aria-hidden="true">·</span>

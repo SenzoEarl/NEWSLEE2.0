@@ -13,6 +13,7 @@ export interface RawFeedItem {
   imageAlt?: string | null;
   author?: string | null;
   category?: string | null;
+  country?: string | null;
   tags?: string[];
   publishedAt?: string | null;
 }

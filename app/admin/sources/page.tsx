@@ -6,6 +6,7 @@ import { AdminShell } from '@/components/AdminShell';
 import { AdminSourceViewerModal } from '@/components/AdminSourceViewerModal';
 import { DestructiveDialog } from '@/components/DestructiveDialog';
 import { adminFetch } from '@/lib/admin-client';
+import { COUNTRIES } from '@/lib/constants';
 import { formatRelativeTime, formatTierLabel } from '@/lib/format';
 import type { SourceRecord } from '@/lib/schemas';
 import { getSourceTypeBehavior } from '@/lib/source-links';
@@ -27,11 +28,13 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
   const [type, setType] = useState<'rss' | 'json' | 'provider'>('rss');
   const [tier, setTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
   const [category, setCategory] = useState('markets');
+  const [country, setCountry] = useState('global');
   const [scheduleMinutes, setScheduleMinutes] = useState(15);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
 
   const loadSources = useCallback(async () => {
     const res = await adminFetch('/api/admin/sources');
@@ -71,6 +74,7 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
             tier,
             category,
             language: 'en',
+            country,
             scheduleMinutes,
             enabled: true,
             headers: {},
@@ -87,6 +91,7 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
       }
       setName('');
       setUrl('');
+      setCountry('global');
       onCloseCreate();
       setNotice(`Registered "${json.data?.source.name}".`);
       await loadSources();
@@ -136,6 +141,37 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
     await loadSources();
   };
 
+  const triggerSyncAll = async () => {
+    setSyncingAll(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await adminFetch(
+        '/api/internal/ingest/run',
+        {
+          method: 'POST',
+          body: JSON.stringify({ force: true }),
+        },
+        csrfToken
+      );
+      const json = (await res.json()) as {
+        data?: { results: Array<{ status: string; newCount?: number }> };
+        error?: { message: string };
+      };
+      if (!res.ok) {
+        throw new Error(json.error?.message ?? 'Bulk sync failed.');
+      }
+      const count = json.data?.results.length ?? 0;
+      const newItems = json.data?.results.reduce((acc, r) => acc + (r.newCount ?? 0), 0) ?? 0;
+      setNotice(`Synced ${count} sources (${newItems} new dispatches ingested).`);
+      await loadSources();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk sync failed.');
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
   const deleteSource = async (
     src: SourceRecord,
     payload: { confirmation: string; auditNote: string }
@@ -156,6 +192,25 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border border-[#e2e8f0] bg-white px-4 py-3 text-xs text-[#475569]">
+        <span>
+          <strong className="font-mono text-[#0f172a]">{sources.length}</strong> registered feeds across{' '}
+          <strong className="font-mono text-[#0f172a]">
+            {new Set(sources.map((s) => s.country)).size}
+          </strong>{' '}
+          countries
+        </span>
+        <button
+          type="button"
+          onClick={() => void triggerSyncAll()}
+          disabled={syncingAll}
+          className="inline-flex items-center gap-1.5 border border-[#cbd5e1] bg-[#f8fafc] px-3 py-1.5 text-xs font-medium text-[#0f172a] hover:bg-[#e2e8f0] disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+          {syncingAll ? 'Syncing all feeds...' : 'Sync all feeds now'}
+        </button>
+      </div>
+
       {notice && (
         <div className="border border-[#86efac] bg-[#f0fdf4] px-4 py-3 text-xs text-[#166534]">
           {notice}
@@ -184,11 +239,27 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
                   setType('provider');
                   setTier('tier1');
                   setCategory('markets');
+                  setCountry('us');
                   setScheduleMinutes(30);
                 }}
                 className="border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#e2e8f0]"
               >
                 NewsAPI Top Headlines
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setName('Mediastack Global News');
+                  setUrl('https://api.mediastack.com/v1/news?languages=en&limit=25');
+                  setType('provider');
+                  setTier('tier1');
+                  setCategory('world');
+                  setCountry('global');
+                  setScheduleMinutes(30);
+                }}
+                className="border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#e2e8f0]"
+              >
+                Mediastack Global News
               </button>
             </div>
           </div>
@@ -254,6 +325,20 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
               </select>
             </label>
             <label className="text-xs">
+              <span className="mb-1 block font-medium text-[#334155]">Country</span>
+              <select
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className="w-full border border-[#cbd5e1] px-3 py-2 text-sm"
+              >
+                {COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name} ({c.code.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs">
               <span className="mb-1 block font-medium text-[#334155]">Schedule (minutes)</span>
               <input
                 type="number"
@@ -303,7 +388,8 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
                     {src.name}
                   </button>
                   <p className="text-xs text-[#64748b]">
-                    {behavior.label} · {src.enabled ? 'Enabled' : 'Paused'} · Status: {src.lastStatus} ·{' '}
+                    {behavior.label} · <span className="font-mono uppercase">{src.country}</span> ·{' '}
+                    {src.enabled ? 'Enabled' : 'Paused'} · Status: {src.lastStatus} ·{' '}
                     <span className="font-mono tabular-nums">{src.articleCount}</span> cached
                   </p>
                 </div>

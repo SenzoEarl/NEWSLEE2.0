@@ -79,7 +79,44 @@ export const TOPICS = [
 
 export const TOPIC_SLUGS = TOPICS.map((t) => t.slug);
 
+export interface CountryMeta {
+  code: string;
+  name: string;
+  region: string;
+}
+
+export const COUNTRIES: readonly CountryMeta[] = [
+  { code: 'global', name: 'Global / International', region: 'Global' },
+  { code: 'us', name: 'United States', region: 'Americas' },
+  { code: 'gb', name: 'United Kingdom', region: 'Europe' },
+  { code: 'za', name: 'South Africa', region: 'Africa' },
+  { code: 'de', name: 'Germany', region: 'Europe' },
+  { code: 'fr', name: 'France', region: 'Europe' },
+  { code: 'ca', name: 'Canada', region: 'Americas' },
+  { code: 'au', name: 'Australia', region: 'Oceania' },
+  { code: 'jp', name: 'Japan', region: 'Asia' },
+  { code: 'in', name: 'India', region: 'Asia' },
+  { code: 'sg', name: 'Singapore', region: 'Asia' },
+  { code: 'ch', name: 'Switzerland', region: 'Europe' },
+  { code: 'br', name: 'Brazil', region: 'Americas' },
+  { code: 'kr', name: 'South Korea', region: 'Asia' },
+  { code: 'nl', name: 'Netherlands', region: 'Europe' },
+  { code: 'es', name: 'Spain', region: 'Europe' },
+  { code: 'it', name: 'Italy', region: 'Europe' },
+  { code: 'se', name: 'Sweden', region: 'Europe' },
+  { code: 'ae', name: 'United Arab Emirates', region: 'Middle East' },
+  { code: 'ng', name: 'Nigeria', region: 'Africa' },
+  { code: 'ke', name: 'Kenya', region: 'Africa' },
+] as const;
+
+export const COUNTRY_CODES = COUNTRIES.map((c) => c.code);
+export const LIVE_SYNC_INTERVAL_MS = 45_000;
+export const COUNTRY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_ITEMS_PER_SOURCE_SYNC = 12;
+export const SYNC_CONCURRENCY = 4;
+
 export const API_SCOPES = ['news:read', 'sources:read', 'ai:recommend'] as const;
 export const SOURCE_TYPES = ['rss', 'json', 'provider'] as const;
 export const SOURCE_TIERS = ['tier1', 'tier2', 'tier3'] as const;
 export const WEBHOOK_EVENTS = ['news.batch', 'source.degraded', 'webhook.test'] as const;
+
