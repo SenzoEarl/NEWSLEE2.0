@@ -63,6 +63,26 @@ test('SafeFetcher rejects redirect to private IP address', async () => {
   );
 });
 
+test('SafeFetcher handles 304 Not Modified without treating it as a redirect', async () => {
+  const fetcher = new SafeFetcher();
+  const fakeResolver = async () => [{ address: '93.184.216.34', family: 4 }];
+  const fakeFetch: typeof fetch = async () =>
+    new Response(null, {
+      status: 304,
+      headers: { 'last-modified': 'Thu, 24 Dec 2026 00:57:27 GMT' },
+    });
+
+  const res = await fetcher.fetchText({
+    url: 'https://public.example/feed.xml',
+    lastModified: 'Thu, 24 Dec 2026 00:57:27 GMT',
+    allowDevLocalhost: false,
+    resolver: fakeResolver,
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(res.status, 304);
+  assert.equal(res.notModified, true);
+});
+
 test('assertSafeUrl blocks non-HTTPS in production mode', async () => {
   await assert.rejects(
     () => assertSafeUrl('http://127.0.0.1/feed', { allowDevLocalhost: false }),

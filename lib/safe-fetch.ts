@@ -113,15 +113,6 @@ export class SafeFetcher {
         clearTimeout(timer);
       }
 
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        if (!location || hop === maxRedirects) {
-          throw new UpstreamError('Too many redirects or missing redirect target.');
-        }
-        currentUrl = new URL(location, validated).toString();
-        continue;
-      }
-
       if (response.status === 304) {
         return {
           status: 304,
@@ -132,6 +123,15 @@ export class SafeFetcher {
           etag: response.headers.get('etag') ?? request.etag ?? null,
           lastModified: response.headers.get('last-modified') ?? request.lastModified ?? null,
         };
+      }
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location || hop === maxRedirects) {
+          throw new UpstreamError('Too many redirects or missing redirect target.');
+        }
+        currentUrl = new URL(location, validated).toString();
+        continue;
       }
 
       if (!response.ok) {
