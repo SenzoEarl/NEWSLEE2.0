@@ -15,6 +15,8 @@ export const RECOMMENDATION_CACHE_TTL_SECONDS = 600;
 export const SAFE_FETCH_MAX_BYTES = 5 * 1024 * 1024;
 export const SAFE_FETCH_TIMEOUT_MS = 10_000;
 export const SAFE_FETCH_MAX_REDIRECTS = 3;
+export const SAFE_FETCH_MAX_RETRIES = 1;
+export const SAFE_FETCH_RETRY_DELAY_MS = 350;
 export const JSON_MAX_DEPTH = 12;
 
 export const CIRCUIT_BREAKER_THRESHOLD = 3;
@@ -90,6 +92,7 @@ export const COUNTRY_CODES = COUNTRIES.map((c) => c.code);
 export const BREAKING_FLASH_MINUTES = 15;
 export const BREAKING_DEVELOPING_MINUTES = 30;
 export const LIVE_SYNC_INTERVAL_MS = 30_000;
+export const SOURCE_BACKGROUND_MIN_INTERVAL_MS = 60_000;
 export const COUNTRY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_ITEMS_PER_SOURCE_SYNC = 30;
 export const SYNC_CONCURRENCY = 8;

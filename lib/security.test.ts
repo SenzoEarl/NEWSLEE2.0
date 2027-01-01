@@ -83,6 +83,50 @@ test('SafeFetcher handles 304 Not Modified without treating it as a redirect', a
   assert.equal(res.notModified, true);
 });
 
+test('SafeFetcher retries transient 503 once and does not retry 404', async () => {
+  const fetcher = new SafeFetcher();
+  const fakeResolver = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  let transientAttempts = 0;
+  const transientFetch: typeof fetch = async () => {
+    transientAttempts += 1;
+    if (transientAttempts === 1) {
+      return new Response('temporary outage', { status: 503 });
+    }
+    return new Response('<rss><channel></channel></rss>', {
+      status: 200,
+      headers: { 'content-type': 'application/rss+xml' },
+    });
+  };
+  const recovered = await fetcher.fetchText({
+    url: 'https://public.example/feed.xml',
+    allowDevLocalhost: false,
+    retryDelayMs: 0,
+    resolver: fakeResolver,
+    fetchImpl: transientFetch,
+  });
+  assert.equal(transientAttempts, 2);
+  assert.equal(recovered.status, 200);
+
+  let notFoundAttempts = 0;
+  const notFoundFetch: typeof fetch = async () => {
+    notFoundAttempts += 1;
+    return new Response('missing', { status: 404 });
+  };
+  await assert.rejects(
+    () =>
+      fetcher.fetchText({
+        url: 'https://public.example/missing.xml',
+        allowDevLocalhost: false,
+        retryDelayMs: 0,
+        resolver: fakeResolver,
+        fetchImpl: notFoundFetch,
+      }),
+    /status 404/i
+  );
+  assert.equal(notFoundAttempts, 1);
+});
+
 test('assertSafeUrl blocks non-HTTPS in production mode', async () => {
   await assert.rejects(
     () => assertSafeUrl('http://127.0.0.1/feed', { allowDevLocalhost: false }),

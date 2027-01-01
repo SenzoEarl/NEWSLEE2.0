@@ -7,10 +7,19 @@
 import {
   SAFE_FETCH_MAX_BYTES,
   SAFE_FETCH_MAX_REDIRECTS,
+  SAFE_FETCH_MAX_RETRIES,
+  SAFE_FETCH_RETRY_DELAY_MS,
   SAFE_FETCH_TIMEOUT_MS,
 } from './constants';
 import { PayloadTooLargeError, UpstreamError } from './errors';
 import { assertSafeUrl, type DnsResolver } from './ssrf';
+
+const RETRYABLE_STATUS_CODES = new Set([429, 502, 503, 504]);
+
+function delayMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export interface SafeFetchRequest {
   url: string;
@@ -20,6 +29,8 @@ export interface SafeFetchRequest {
   maxBytes?: number;
   timeoutMs?: number;
   maxRedirects?: number;
+  maxRetries?: number;
+  retryDelayMs?: number;
   allowDevLocalhost?: boolean;
   resolver?: DnsResolver;
   fetchImpl?: typeof fetch;
@@ -74,6 +85,30 @@ async function readBodyWithLimit(response: Response, maxBytes: number): Promise<
 
 export class SafeFetcher {
   public async fetchText(request: SafeFetchRequest): Promise<SafeFetchResponse> {
+    const maxRetries = Math.max(0, request.maxRetries ?? SAFE_FETCH_MAX_RETRIES);
+    const retryDelayMs = request.retryDelayMs ?? SAFE_FETCH_RETRY_DELAY_MS;
+
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      try {
+        return await this.fetchOnce(request, attempt < maxRetries);
+      } catch (err) {
+        lastError = err;
+        const isRetryable = err instanceof UpstreamError && err.message.startsWith('RETRYABLE:');
+        if (!isRetryable || attempt >= maxRetries) {
+          if (err instanceof UpstreamError && err.message.startsWith('RETRYABLE:')) {
+            throw new UpstreamError(err.message.slice('RETRYABLE:'.length));
+          }
+          throw err;
+        }
+        await delayMs(retryDelayMs * (attempt + 1));
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new UpstreamError('Upstream fetch failed.');
+  }
+
+  private async fetchOnce(request: SafeFetchRequest, allowRetry: boolean): Promise<SafeFetchResponse> {
     const maxBytes = request.maxBytes ?? SAFE_FETCH_MAX_BYTES;
     const timeoutMs = request.timeoutMs ?? SAFE_FETCH_TIMEOUT_MS;
     const maxRedirects = request.maxRedirects ?? SAFE_FETCH_MAX_REDIRECTS;
@@ -107,8 +142,10 @@ export class SafeFetcher {
           redirect: 'manual',
           signal: controller.signal,
         });
-      } catch {
-        throw new UpstreamError('Upstream fetch failed or timed out.');
+      } catch (err) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        const msg = isAbort ? 'Upstream fetch timed out.' : 'Upstream fetch network error.';
+        throw new UpstreamError(allowRetry ? `RETRYABLE:${msg}` : msg);
       } finally {
         clearTimeout(timer);
       }
@@ -135,7 +172,9 @@ export class SafeFetcher {
       }
 
       if (!response.ok) {
-        throw new UpstreamError(`Upstream returned status ${response.status}.`);
+        const msg = `Upstream returned status ${response.status}.`;
+        const retryable = allowRetry && RETRYABLE_STATUS_CODES.has(response.status);
+        throw new UpstreamError(retryable ? `RETRYABLE:${msg}` : msg);
       }
 
       const body = await readBodyWithLimit(response, maxBytes);

@@ -9,6 +9,7 @@ import { getConfig } from './config';
 import {
   LIVE_SYNC_INTERVAL_MS,
   MAX_ITEMS_PER_SOURCE_SYNC,
+  SOURCE_BACKGROUND_MIN_INTERVAL_MS,
   SYNC_CONCURRENCY,
 } from './constants';
 import { decryptSecret } from './crypto';
@@ -223,23 +224,39 @@ export async function runSourceIngestion(
   } catch (err) {
     const nowIso = new Date().toISOString();
     const state = recordSourceFailure(sourceId);
-    markSourceArticlesStale(sourceId);
+    const circuitOpen = Boolean(state.openUntilMs);
+    const reason = err instanceof Error ? err.message.slice(0, 160) : 'Upstream fetch failed';
+    const hasCachedArticles = source.articleCount > 0;
+    const shouldDegrade = circuitOpen || !hasCachedArticles;
+
     source.lastFetchAt = nowIso;
-    source.lastStatus = 'degraded';
-    source.lastError = err instanceof Error ? err.message.slice(0, 160) : 'Upstream fetch failed';
+    source.lastError = reason;
     source.updatedAt = nowIso;
 
-    logEvent('warn', 'source_ingest_failed_serving_stale', correlationId, {
-      sourceId,
-      failures: state.failures,
-      circuitOpen: Boolean(state.openUntilMs),
-    });
+    if (shouldDegrade) {
+      markSourceArticlesStale(sourceId);
+      source.lastStatus = 'degraded';
 
-    await dispatchWebhookEvent({
-      event: 'source.degraded',
-      correlationId,
-      payload: { sourceId, failures: state.failures },
-    });
+      logEvent('warn', 'source_ingest_failed_serving_stale', correlationId, {
+        sourceId,
+        failures: state.failures,
+        circuitOpen,
+        reason,
+      });
+
+      await dispatchWebhookEvent({
+        event: 'source.degraded',
+        correlationId,
+        payload: { sourceId, failures: state.failures },
+      });
+    } else {
+      logEvent('info', 'source_ingest_transient_failure_kept_cache', correlationId, {
+        sourceId,
+        failures: state.failures,
+        circuitOpen: false,
+        reason,
+      });
+    }
 
     return {
       sourceId,
@@ -247,7 +264,7 @@ export async function runSourceIngestion(
       articleCount: source.articleCount,
       newCount: 0,
       seq: null,
-      isStale: true,
+      isStale: shouldDegrade,
     };
   } finally {
     store.inFlightSources.delete(sourceId);
@@ -283,8 +300,14 @@ export async function syncAllEnabledSourcesIfNeeded(
 
   const runPromise = (async (): Promise<LiveSyncSummary> => {
     store.lastLiveSyncAtMs = Date.now();
+    const syncNowMs = Date.now();
     const queue = Array.from(store.sources.values())
-      .filter((s) => s.enabled && !isPlaceholderHost(s.url))
+      .filter((s) => {
+        if (!s.enabled || isPlaceholderHost(s.url)) return false;
+        if (options?.force || s.lastStatus !== 'ok' || !s.lastFetchAt) return true;
+        const lastMs = Date.parse(s.lastFetchAt);
+        return !Number.isFinite(lastMs) || syncNowMs - lastMs >= SOURCE_BACKGROUND_MIN_INTERVAL_MS;
+      })
       .map((s) => s.id);
 
     const results: IngestionResult[] = [];
