@@ -676,3 +676,22 @@ test('RSS media extractor handles media:group arrays, media:thumbnail, enclosure
   assert.equal(items[1]?.imageUrl, 'https://ichef.bbci.co.uk/news/640/cpsprodpb/test.jpg');
   assert.equal(items[2]?.imageUrl, 'https://s.france24.com/media/display/test.jpg');
 });
+
+test('Full ISO country catalog exposes global plus 240+ unique countries and sorts active countries first', () => {
+  resetStoreForTests();
+  const all = listCountries();
+  assert.equal(all.length >= 245, true);
+  assert.equal(new Set(all.map((c) => c.code)).size, all.length);
+  for (const code of ['global', 'us', 'gb', 'za', 'de', 'fr', 'au', 'ca', 'jp', 'br', 'ng', 'ke', 'in', 'cn']) {
+    assert.equal(
+      all.some((c) => c.code === code),
+      true,
+      `Expected country code ${code} in catalog`
+    );
+  }
+  const active = listCountries({ activeOnly: true });
+  assert.equal(active.length > 0, true);
+  assert.equal(all[0]?.code, active[0]?.code);
+  const filtered = listCountries({ q: 'south' });
+  assert.equal(filtered.some((c) => c.code === 'za'), true);
+});

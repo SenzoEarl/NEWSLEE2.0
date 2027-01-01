@@ -32,9 +32,13 @@ export function ArticleImage({
         role="img"
         aria-label={alt}
       >
-        <div className="px-6 text-center">
-          <p className="font-mono text-xs tracking-wider text-[#78716c]">{category}</p>
-          <p className="mt-1 font-serif text-base text-[#44403c] line-clamp-2">{alt}</p>
+        <div className="w-full min-w-0 px-3 text-center">
+          <p className="truncate font-mono text-[10px] uppercase tracking-wider text-[#78716c]">
+            {category}
+          </p>
+          <p className="mt-1 font-serif text-xs leading-snug text-[#44403c] line-clamp-2">
+            {alt}
+          </p>
         </div>
       </div>
     );

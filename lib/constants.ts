@@ -4,6 +4,8 @@
  * No magic numbers should appear in service modules or routes.
  */
 
+import { ISO_COUNTRIES, type CountryMeta } from './iso-countries';
+
 export const CACHE_FRESH_SECONDS = 1800;
 export const CACHE_STALE_SECONDS = 1800;
 export const CACHE_TOTAL_TTL_SECONDS = CACHE_FRESH_SECONDS + CACHE_STALE_SECONDS;
@@ -80,35 +82,9 @@ export const TOPICS = [
 
 export const TOPIC_SLUGS = TOPICS.map((t) => t.slug);
 
-export interface CountryMeta {
-  code: string;
-  name: string;
-  region: string;
-}
+export type { CountryMeta };
 
-export const COUNTRIES: readonly CountryMeta[] = [
-  { code: 'global', name: 'Global / International', region: 'Global' },
-  { code: 'us', name: 'United States', region: 'Americas' },
-  { code: 'gb', name: 'United Kingdom', region: 'Europe' },
-  { code: 'za', name: 'South Africa', region: 'Africa' },
-  { code: 'de', name: 'Germany', region: 'Europe' },
-  { code: 'fr', name: 'France', region: 'Europe' },
-  { code: 'ca', name: 'Canada', region: 'Americas' },
-  { code: 'au', name: 'Australia', region: 'Oceania' },
-  { code: 'jp', name: 'Japan', region: 'Asia' },
-  { code: 'in', name: 'India', region: 'Asia' },
-  { code: 'sg', name: 'Singapore', region: 'Asia' },
-  { code: 'ch', name: 'Switzerland', region: 'Europe' },
-  { code: 'br', name: 'Brazil', region: 'Americas' },
-  { code: 'kr', name: 'South Korea', region: 'Asia' },
-  { code: 'nl', name: 'Netherlands', region: 'Europe' },
-  { code: 'es', name: 'Spain', region: 'Europe' },
-  { code: 'it', name: 'Italy', region: 'Europe' },
-  { code: 'se', name: 'Sweden', region: 'Europe' },
-  { code: 'ae', name: 'United Arab Emirates', region: 'Middle East' },
-  { code: 'ng', name: 'Nigeria', region: 'Africa' },
-  { code: 'ke', name: 'Kenya', region: 'Africa' },
-] as const;
+export const COUNTRIES: readonly CountryMeta[] = ISO_COUNTRIES;
 
 export const COUNTRY_CODES = COUNTRIES.map((c) => c.code);
 export const BREAKING_FLASH_MINUTES = 15;

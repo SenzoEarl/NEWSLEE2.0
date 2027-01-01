@@ -2,9 +2,10 @@ import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
 import { SearchClient } from '@/components/SearchClient';
 import { DEFAULT_NEWS_LIMIT } from '@/lib/constants';
+import { listCountries } from '@/lib/countries';
 import { getRenderTimestampMs } from '@/lib/format';
 import { syncAllEnabledSourcesIfNeeded } from '@/lib/ingestion';
-import { queryNews } from '@/lib/news';
+import { listPublicSources, queryNews } from '@/lib/news';
 import { getStore } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,8 @@ export default async function SearchPage() {
 
   const renderedAtMs = getRenderTimestampMs();
   const initialPage = queryNews({ limit: DEFAULT_NEWS_LIMIT, sort: 'breaking' }, renderedAtMs);
+  const initialCountries = listCountries();
+  const initialSources = listPublicSources(renderedAtMs);
   return (
     <div className="flex min-h-screen flex-col">
       <PublicHeader />
@@ -28,7 +31,12 @@ export default async function SearchPage() {
             Filter and rank breaking dispatches currently held inside the 60-minute cache window.
           </p>
         </div>
-        <SearchClient initialPage={initialPage} renderedAtMs={renderedAtMs} />
+        <SearchClient
+          initialPage={initialPage}
+          initialCountries={initialCountries}
+          initialSources={initialSources}
+          renderedAtMs={renderedAtMs}
+        />
       </main>
       <PublicFooter />
     </div>

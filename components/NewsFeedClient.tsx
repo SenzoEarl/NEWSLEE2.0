@@ -1,9 +1,9 @@
 /**
  * Interactive 3-tier editorial broadsheet feed with real-time multi-source sync and country filtering.
  * Progressive disclosure:
- *  - Level 1: Masthead, live auto-update toggle, country & active feeds bars.
- *  - Level 2: Topic selector + expandable archive dispatch summaries.
- *  - Level 3: Source, tier, and language advanced filters + full article reader link.
+ *  - Level 1: Compact masthead, live sync & breaking controls, active filter summary (only when active), and flash alert line.
+ *  - Level 2: Collapsible filter drawer with searchable Country (~250 ISO entries), Wire/Source, and Topic dropdowns.
+ *  - Level 3: Collapsible More filters section for Source Tier and Language dropdowns.
  */
 
 'use client';
@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
-import { ChevronDown, ChevronUp, Globe2, Radio, RefreshCw, SlidersHorizontal, Zap } from 'lucide-react';
+import { ChevronDown, ChevronUp, Radio, RefreshCw, SlidersHorizontal, X, Zap } from 'lucide-react';
 import {
   classifyBreakingUrgency,
   formatBreakingUrgencyLabel,
@@ -21,6 +21,7 @@ import type { Article, CountrySummary, NewsPage, PublicSource } from '@/lib/sche
 import { DEFAULT_NEWS_LIMIT, LIVE_SYNC_INTERVAL_MS, TOPICS } from '@/lib/constants';
 import { formatRelativeTime, formatTierLabel } from '@/lib/format';
 import { ArticleImage } from './ArticleImage';
+import { CountrySelect } from './CountrySelect';
 import { PaginationBar } from './PaginationBar';
 
 interface NewsFeedClientProps {
@@ -390,6 +391,80 @@ export function NewsFeedClient({
 
   const activeCountries = countries.filter((c) => c.articleCount > 0 || c.sourceCount > 0);
   const activeSourceCount = sources.filter((s) => s.articleCount > 0).length;
+  const activeFilterTokens: Array<{ key: string; label: string; clear: () => void }> = [];
+  if (breakingOnly) {
+    activeFilterTokens.push({
+      key: 'breaking',
+      label: 'Breaking alerts only',
+      clear: () => {
+        setDidInteract(true);
+        setBreakingOnly(false);
+      },
+    });
+  }
+  if (country) {
+    const match = countries.find((c) => c.code === country);
+    activeFilterTokens.push({
+      key: 'country',
+      label: `Country: ${match ? `${match.name} (${match.code.toUpperCase()})` : country.toUpperCase()}`,
+      clear: () => {
+        setDidInteract(true);
+        setCountry('');
+      },
+    });
+  }
+  if (sourceId) {
+    const match = sources.find((s) => s.id === sourceId);
+    activeFilterTokens.push({
+      key: 'source',
+      label: `Wire: ${match ? match.name : sourceId}`,
+      clear: () => {
+        setDidInteract(true);
+        setSourceId('');
+      },
+    });
+  }
+  if (category) {
+    const match = TOPICS.find((t) => t.slug === category);
+    activeFilterTokens.push({
+      key: 'category',
+      label: `Topic: ${match ? match.label : category}`,
+      clear: () => {
+        setDidInteract(true);
+        setCategory('');
+      },
+    });
+  }
+  if (tier) {
+    const tierLabel =
+      tier === 'tier1'
+        ? formatTierLabel('tier1')
+        : tier === 'tier2'
+          ? formatTierLabel('tier2')
+          : tier === 'tier3'
+            ? formatTierLabel('tier3')
+            : tier;
+    activeFilterTokens.push({
+      key: 'tier',
+      label: `Tier: ${tierLabel}`,
+      clear: () => {
+        setDidInteract(true);
+        setTier('');
+      },
+    });
+  }
+  if (language) {
+    activeFilterTokens.push({
+      key: 'language',
+      label: `Language: ${language === 'en' ? 'English' : language.toUpperCase()}`,
+      clear: () => {
+        setDidInteract(true);
+        setLanguage('');
+      },
+    });
+  }
+  const activeFilterCount = activeFilterTokens.length;
+
   const isFirstPage = pageNumber === 1;
   const { leadStory, secondaryStories, archiveStories } = isFirstPage
     ? selectDiverseHeroStories(page.items, !sourceId && !country)
@@ -496,14 +571,15 @@ export function NewsFeedClient({
               type="button"
               onClick={() => setFiltersOpen((prev) => !prev)}
               aria-expanded={filtersOpen}
+              aria-controls="feed-filters-panel"
               className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                filtersOpen || hasFilters
+                filtersOpen || activeFilterCount > 0
                   ? 'border-[#1c1917] bg-[#1c1917] text-[#fbf9f5]'
                   : 'border-[#d6cebe] bg-transparent text-[#1c1917] hover:border-[#1c1917]'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              Filters{hasFilters ? ' (Active)' : ''}
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </button>
 
             <button
@@ -519,181 +595,106 @@ export function NewsFeedClient({
           </div>
         </div>
 
-        {/* Always-accessible Country Filter Bar & Active Feeds Strip */}
-        <div className="mt-5 space-y-3 border-t border-[#e4dfd6] pt-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57534e]">
-                <Globe2 className="h-3.5 w-3.5 text-[#1e3a8a]" />
-                Countries ({activeCountries.length} live)
-              </span>
-              <label className="flex items-center gap-2 text-xs text-[#57534e]">
-                <span className="sr-only">Select any country</span>
+        {/* Active filter summary strip (only rendered when at least one filter is active) */}
+        {activeFilterTokens.length > 0 && (
+          <div
+            className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-[#e4dfd6] pt-3 text-xs"
+            aria-label="Active filters"
+          >
+            <span className="font-medium text-[#57534e]">Active:</span>
+            {activeFilterTokens.map((token) => (
+              <button
+                key={token.key}
+                type="button"
+                onClick={token.clear}
+                className="inline-flex items-center gap-1 border border-[#d6cebe] bg-white px-2 py-0.5 text-xs text-[#1c1917] transition-colors hover:border-[#9a3412] hover:text-[#9a3412]"
+              >
+                <span>{token.label}</span>
+                <X className="h-3 w-3 opacity-70" aria-hidden="true" />
+                <span className="sr-only">Remove filter</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="ml-1 text-xs text-[#57534e] underline underline-offset-2 hover:text-[#1c1917]"
+            >
+              Clear all
+            </button>
+          </div>
+        )}
+
+        {/* Progressive Disclosure Level 2: Compact Dropdown Filters */}
+        {filtersOpen && (
+          <motion.div
+            id="feed-filters-panel"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-4 space-y-4 border-t border-[#e4dfd6] bg-[#f4f0e8]/45 px-4 py-4"
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <CountrySelect
+                id="feed-country-filter"
+                label="Country"
+                value={country}
+                onChange={(next) => {
+                  setDidInteract(true);
+                  setCountry(next);
+                }}
+                countries={countries}
+              />
+
+              <label className="block text-xs text-[#57534e]">
+                <span className="mb-1 flex items-center justify-between font-medium text-[#1c1917]">
+                  <span>Wire / Source</span>
+                  <span className="font-mono text-[11px] font-normal tabular-nums text-[#78716c]">
+                    {activeSourceCount}/{sources.length} live
+                  </span>
+                </span>
                 <select
-                  aria-label="Select any country"
-                  value={country}
+                  value={sourceId}
                   onChange={(e) => {
                     setDidInteract(true);
-                    setCountry(e.target.value);
+                    setSourceId(e.target.value);
                   }}
-                  className="border border-[#d6cebe] bg-[#fbf9f5] px-2.5 py-1 text-xs text-[#1c1917]"
+                  className="w-full border border-[#d6cebe] bg-white px-3 py-2 text-xs text-[#1c1917] transition-colors hover:border-[#1c1917] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e3a8a]"
                 >
-                  <option value="">All countries ({countries.length})</option>
-                  {countries.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.name} ({c.code.toUpperCase()}){c.articleCount > 0 ? ` · ${c.articleCount}` : ''}
+                  <option value="">All wires ({sources.length})</option>
+                  {sources.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} [{s.country.toUpperCase()}] · {s.articleCount}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs text-[#57534e]">
+                <span className="mb-1 block font-medium text-[#1c1917]">Topic</span>
+                <select
+                  value={category}
+                  onChange={(e) => {
+                    setDidInteract(true);
+                    setCategory(e.target.value);
+                  }}
+                  className="w-full border border-[#d6cebe] bg-white px-3 py-2 text-xs text-[#1c1917] transition-colors hover:border-[#1c1917] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e3a8a]"
+                >
+                  <option value="">All topics ({TOPICS.length})</option>
+                  {TOPICS.map((topic) => (
+                    <option key={topic.slug} value={topic.slug}>
+                      {topic.label}
                     </option>
                   ))}
                 </select>
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by country">
-              <button
-                type="button"
-                onClick={() => {
-                  setDidInteract(true);
-                  setCountry('');
-                }}
-                className={`px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                  country === ''
-                    ? 'bg-[#1c1917] text-[#fbf9f5]'
-                    : 'bg-[#efeae0] text-[#44403c] hover:bg-[#e4dfd6]'
-                }`}
-              >
-                All countries
-              </button>
-              {activeCountries.map((c) => (
-                <button
-                  key={c.code}
-                  type="button"
-                  onClick={() => {
-                    setDidInteract(true);
-                    setCountry(c.code);
-                  }}
-                  className={`px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                    country === c.code
-                      ? 'bg-[#1e3a8a] text-[#fbf9f5]'
-                      : 'bg-[#efeae0] text-[#44403c] hover:bg-[#e4dfd6]'
-                  }`}
-                >
-                  <span className="font-mono uppercase">{c.code}</span>
-                  <span className="mx-1 opacity-60">·</span>
-                  <span>{c.code === 'global' ? 'Global' : c.name}</span>
-                  {c.articleCount > 0 && (
-                    <span className="ml-1.5 font-mono text-[11px] opacity-75">
-                      ({c.articleCount})
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* All active wires strip */}
-          <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter by breaking wire">
-            <span className="mr-1 font-medium text-[#57534e]">Wires:</span>
-            <button
-              type="button"
-              onClick={() => {
-                setDidInteract(true);
-                setSourceId('');
-              }}
-              className={`border px-2 py-0.5 text-xs transition-colors whitespace-nowrap ${
-                sourceId === ''
-                  ? 'border-[#1c1917] bg-[#1c1917] text-[#fbf9f5]'
-                  : 'border-[#e4dfd6] bg-white text-[#44403c] hover:border-[#1c1917]'
-              }`}
-            >
-              All wires ({sources.length})
-            </button>
-            {sources.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  setDidInteract(true);
-                  setSourceId(s.id);
-                }}
-                className={`border px-2 py-0.5 text-xs transition-colors whitespace-nowrap ${
-                  sourceId === s.id
-                    ? 'border-[#1e3a8a] bg-[#1e3a8a] text-[#fbf9f5]'
-                    : 'border-[#e4dfd6] bg-white text-[#44403c] hover:border-[#1c1917]'
-                }`}
-              >
-                <span>{s.name}</span>
-                <span className="ml-1 font-mono text-[10px] uppercase opacity-75">
-                  [{s.country}]
-                </span>
-                <span className="ml-1 font-mono text-[10px] tabular-nums opacity-70">
-                  ({s.articleCount})
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {latestFlash && (
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-[#e4dfd6] pt-3 text-xs">
-              <span className="font-semibold text-[#9a3412] whitespace-nowrap">Flash alert</span>
-              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-              <Link
-                href={`/article/${latestFlash.id}`}
-                className="font-serif text-sm font-medium text-[#1c1917] transition-colors hover:text-[#1e3a8a]"
-              >
-                {latestFlash.title}
-              </Link>
-              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-              <span className="font-mono text-[11px] uppercase text-[#57534e]">{latestFlash.country}</span>
-              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-              <span className="font-mono text-[11px] tabular-nums text-[#78716c]">
-                {formatRelativeTime(latestFlash.publishedAt, nowMs || Date.parse(latestFlash.publishedAt))}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Progressive Disclosure Level 2: Topic Filters */}
-        {filtersOpen && (
-          <div className="mt-4 border-t border-[#e4dfd6] pt-4 space-y-4">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by topic">
-              <button
-                type="button"
-                onClick={() => {
-                  setDidInteract(true);
-                  setCategory('');
-                }}
-                className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  category === ''
-                    ? 'bg-[#1c1917] text-[#fbf9f5]'
-                    : 'bg-[#efeae0] text-[#44403c] hover:bg-[#e4dfd6]'
-                }`}
-              >
-                All topics
-              </button>
-              {TOPICS.map((topic) => (
-                <button
-                  key={topic.slug}
-                  type="button"
-                  onClick={() => {
-                    setDidInteract(true);
-                    setCategory(topic.slug);
-                  }}
-                  className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                    category === topic.slug
-                      ? 'bg-[#1e3a8a] text-[#fbf9f5]'
-                      : 'bg-[#efeae0] text-[#44403c] hover:bg-[#e4dfd6]'
-                  }`}
-                >
-                  {topic.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e4dfd6]/80 pt-3">
               <button
                 type="button"
                 onClick={() => setAdvancedOpen((prev) => !prev)}
                 aria-expanded={advancedOpen}
+                aria-controls="feed-advanced-filters"
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1e3a8a] hover:underline"
               >
                 {advancedOpen ? (
@@ -701,42 +702,35 @@ export function NewsFeedClient({
                 ) : (
                   <ChevronDown className="h-3.5 w-3.5" />
                 )}
-                More filters (source, tier, language)
+                More filters (tier, language)
               </button>
 
-              {hasFilters && (
+              <div className="flex items-center gap-4">
+                {hasFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="text-xs text-[#57534e] underline underline-offset-2 hover:text-[#1c1917]"
+                  >
+                    Clear all filters
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={resetFilters}
-                  className="text-xs text-[#57534e] underline underline-offset-2 hover:text-[#1c1917]"
+                  onClick={() => setFiltersOpen(false)}
+                  className="text-xs font-medium text-[#1c1917] hover:text-[#1e3a8a]"
                 >
-                  Clear all filters
+                  Hide filters
                 </button>
-              )}
+              </div>
             </div>
 
-            {/* Progressive Disclosure Level 3: Source, Tier, Language */}
+            {/* Progressive Disclosure Level 3: Tier & Language */}
             {advancedOpen && (
-              <div className="grid grid-cols-1 gap-4 border-t border-[#ebe6df] pt-4 sm:grid-cols-3">
-                <label className="block text-xs text-[#57534e]">
-                  <span className="mb-1 block font-medium text-[#1c1917]">Source</span>
-                  <select
-                    value={sourceId}
-                    onChange={(e) => {
-                      setDidInteract(true);
-                      setSourceId(e.target.value);
-                    }}
-                    className="w-full border border-[#d6cebe] bg-[#fbf9f5] px-3 py-2 text-xs text-[#1c1917]"
-                  >
-                    <option value="">All sources</option>
-                    {sources.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.country.toUpperCase()})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
+              <div
+                id="feed-advanced-filters"
+                className="grid grid-cols-1 gap-4 border-t border-[#ebe6df] pt-3 sm:grid-cols-2"
+              >
                 <label className="block text-xs text-[#57534e]">
                   <span className="mb-1 block font-medium text-[#1c1917]">Source Tier</span>
                   <select
@@ -745,7 +739,7 @@ export function NewsFeedClient({
                       setDidInteract(true);
                       setTier(e.target.value);
                     }}
-                    className="w-full border border-[#d6cebe] bg-[#fbf9f5] px-3 py-2 text-xs text-[#1c1917]"
+                    className="w-full border border-[#d6cebe] bg-white px-3 py-2 text-xs text-[#1c1917] transition-colors hover:border-[#1c1917] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e3a8a]"
                   >
                     <option value="">All tiers</option>
                     <option value="tier1">Primary Wire (Tier 1)</option>
@@ -762,7 +756,7 @@ export function NewsFeedClient({
                       setDidInteract(true);
                       setLanguage(e.target.value);
                     }}
-                    className="w-full border border-[#d6cebe] bg-[#fbf9f5] px-3 py-2 text-xs text-[#1c1917]"
+                    className="w-full border border-[#d6cebe] bg-white px-3 py-2 text-xs text-[#1c1917] transition-colors hover:border-[#1c1917] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e3a8a]"
                   >
                     <option value="">All languages</option>
                     <option value="en">English (en)</option>
@@ -770,6 +764,25 @@ export function NewsFeedClient({
                 </label>
               </div>
             )}
+          </motion.div>
+        )}
+
+        {latestFlash && (
+          <div className="mt-4 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-[#e4dfd6] pt-3 text-xs">
+            <span className="font-semibold text-[#9a3412] whitespace-nowrap">Flash alert</span>
+            <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+            <Link
+              href={`/article/${latestFlash.id}`}
+              className="font-serif text-sm font-medium text-[#1c1917] transition-colors hover:text-[#1e3a8a]"
+            >
+              {latestFlash.title}
+            </Link>
+            <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+            <span className="font-mono text-[11px] uppercase text-[#57534e]">{latestFlash.country}</span>
+            <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+            <span className="font-mono text-[11px] tabular-nums text-[#78716c]">
+              {formatRelativeTime(latestFlash.publishedAt, nowMs || Date.parse(latestFlash.publishedAt))}
+            </span>
           </div>
         )}
       </section>
