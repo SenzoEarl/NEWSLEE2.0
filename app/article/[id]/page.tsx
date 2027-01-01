@@ -3,15 +3,19 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { ArticleImage } from '@/components/ArticleImage';
+import { ArticleReaderSection } from '@/components/ArticleReaderSection';
 import { ArticleSourceActions } from '@/components/ArticleSourceActions';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
+import { getAnalysisCacheKey } from '@/lib/analysis';
 import { classifyBreakingUrgency, formatBreakingUrgencyLabel } from '@/lib/breaking';
 import { getCountryName } from '@/lib/countries';
 import { formatRelativeTime, formatTierLabel, formatUtcDate, getRenderTimestampMs } from '@/lib/format';
 import { resolveArticleWithSync } from '@/lib/ingestion';
 import { getPublicSourceById, queryNews } from '@/lib/news';
-import { sanitizeHtml } from '@/lib/sanitize';
+import { sanitizeHtml, stripHtmlToText } from '@/lib/sanitize';
+import type { ArticleEnrichmentPayload } from '@/lib/schemas';
+import { getCachedArticleAnalysis, getCachedArticleEnrichment } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +58,31 @@ export default async function ArticlePage(context: {
     (a) => a.id !== article.id
   );
   const safeContentHtml = sanitizeHtml(article.contentHtml);
+  const initialPlainText = stripHtmlToText(safeContentHtml, 30_000) || article.summary;
+  const initialWordCount = initialPlainText.trim()
+    ? initialPlainText.trim().split(/\s+/).filter(Boolean).length
+    : 0;
+
+  let initialEnrichment: ArticleEnrichmentPayload | null = null;
+  const cachedEnrich = getCachedArticleEnrichment(article.id);
+  if (cachedEnrich) {
+    const cachedAnalysis = getCachedArticleAnalysis(
+      getAnalysisCacheKey(article.id, cachedEnrich.plainText)
+    );
+    if (cachedAnalysis) {
+      initialEnrichment = {
+        articleId: article.id,
+        contentHtml: cachedEnrich.contentHtml,
+        contentSource: cachedEnrich.contentSource,
+        fullTextAvailable: cachedEnrich.fullTextAvailable,
+        readingTimeMinutes: cachedEnrich.readingTimeMinutes,
+        wordCount: cachedEnrich.wordCount,
+        excerptReason: cachedEnrich.excerptReason,
+        analysis: cachedAnalysis,
+        cached: true,
+      };
+    }
+  }
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -149,9 +178,14 @@ export default async function ArticlePage(context: {
 
             <div className="my-8 border-t border-[#e4dfd6]" />
 
-            <div
-              className="article-prose max-w-[68ch] text-[16px] text-[#292524]"
-              dangerouslySetInnerHTML={{ __html: safeContentHtml }}
+            <ArticleReaderSection
+              articleId={article.id}
+              initialContentHtml={safeContentHtml}
+              initialReadingTimeMinutes={article.readingTimeMinutes}
+              initialWordCount={initialWordCount}
+              canonicalUrl={article.canonicalUrl}
+              sourceName={article.sourceName}
+              initialEnrichment={initialEnrichment}
             />
 
             <div className="mt-10 border-t border-[#e4dfd6] pt-6">
@@ -203,7 +237,7 @@ export default async function ArticlePage(context: {
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#78716c]">Reading time</dt>
                   <dd className="text-right tabular-nums text-[#1c1917]">
-                    {article.readingTimeMinutes} min
+                    {initialEnrichment?.readingTimeMinutes ?? article.readingTimeMinutes} min
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4 py-2.5">

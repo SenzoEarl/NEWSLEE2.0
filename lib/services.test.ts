@@ -39,6 +39,9 @@ import {
   summarizeBreakingCounts,
 } from './breaking';
 import { stripHtmlToText } from './sanitize';
+import { extractFullArticleHtml } from './article-enricher';
+import { analyzeArticleDeterministic } from './analysis';
+import { ArticleAnalysisSchema } from './schemas';
 
 test('URL normalization strips tracking parameters and deterministic IDs deduplicate', () => {
   const a = normalizeCanonicalUrl('https://Example.COM/story/?utm_source=x&fbclid=1&gclid=2#top');
@@ -719,3 +722,90 @@ test('resolveArticleWithSync rejects malformed IDs immediately and returns cache
   assert.equal(resolved?.id, article.id);
   assert.equal(getStore().lastLiveSyncAtMs, 0);
 });
+
+test('extractFullArticleHtml extracts JSON-LD and semantic <article> bodies while stripping scripts and boilerplate', () => {
+  const sampleHtml = `<!doctype html>
+    <html>
+      <head>
+        <script type="application/ld+json">
+          {"@context":"https://schema.org","@type":"NewsArticle","headline":"Port Strike Ends","articleBody":"Workers agreed to return to docks after negotiators reached a tentative settlement overnight. Shipping operators said container backlog clearing will begin immediately across three coastal terminals. Exporters and retail importers welcomed the agreement after weeks of costly delays."}
+        </script>
+      </head>
+      <body>
+        <nav><p>Subscribe now for unlimited access to breaking headlines across regions.</p></nav>
+        <article>
+          <h1>Port Strike Ends</h1>
+          <script>alert('xss')</script>
+          <p>Dock workers voted late Tuesday to approve a new three-year contract, ending a two-week shutdown that slowed cargo shipments across major coastal ports and disrupted regional supply chains.</p>
+          <h2>Impact on trade</h2>
+          <p>Port operators announced that cranes and rail yards will resume full operations at dawn, warning that shipping schedules for retail importers and agricultural exporters may take ten days to normalize.</p>
+          <p>Follow us on social media for more updates and newsletter alerts.</p>
+          <h2>More from Trade Desk</h2>
+          <h3>Related promo teaser heading</h3>
+        </article>
+        <footer><p>Copyright 2027 Example Media. All rights reserved.</p></footer>
+      </body>
+    </html>`;
+
+  const extracted = extractFullArticleHtml(sampleHtml, 'Port Strike Ends', '<p>Short feed excerpt.</p>');
+  assert.equal(extracted.usedPublisherBody, true);
+  assert.equal(extracted.contentHtml.includes('<script>'), false);
+  assert.equal(extracted.contentHtml.includes('alert('), false);
+  assert.equal(extracted.contentHtml.includes('Subscribe now'), false);
+  assert.equal(extracted.contentHtml.includes('Follow us on social media'), false);
+  assert.equal(extracted.contentHtml.includes('Copyright 2027'), false);
+  assert.equal(extracted.contentHtml.includes('More from Trade Desk'), false);
+  assert.equal(extracted.contentHtml.includes('Related promo teaser heading'), false);
+  assert.equal(extracted.plainText.includes('Dock workers voted late Tuesday'), true);
+  assert.equal(extracted.plainText.includes('agricultural exporters'), true);
+
+  // If publisher HTML is only a short stub, keep the feed excerpt intact.
+  const stub = extractFullArticleHtml('<html><body><p>Sign in to continue.</p></body></html>', 'Title', '<p>Syndicated summary paragraph stays intact.</p>');
+  assert.equal(stub.usedPublisherBody, false);
+  assert.equal(stub.contentHtml.includes('Syndicated summary paragraph'), true);
+});
+
+test('analyzeArticleDeterministic produces grounded sentiment polarity and affected groups validated by Zod', () => {
+  const nowIso = new Date().toISOString();
+  const negativeArticle = normalizeFeedItem(
+    {
+      title: 'Severe flooding forces thousands of residents to evacuate after storm crisis',
+      url: 'https://example.org/flood-crisis',
+      summary: 'Emergency responders rescued families as power outages and rail delays disrupted commuters.',
+      publishedAt: nowIso,
+    },
+    { id: 'src_bbc_uk', name: 'BBC UK', tier: 'tier1', category: 'world', language: 'en', country: 'gb' },
+    nowIso
+  );
+  const negBody =
+    'Severe flooding forced thousands of residents and families to evacuate coastal neighbourhoods overnight after record storm rainfall triggered an emergency. Emergency responders launched boat rescues across submerged streets while hospitals prepared backup generators for patients. Commuters faced widespread rail cancellations and road closures as utility crews worked to restore widespread outages.';
+  const negAnalysis = analyzeArticleDeterministic(negativeArticle, negBody);
+  assert.doesNotThrow(() => ArticleAnalysisSchema.parse(negAnalysis));
+  assert.equal(negAnalysis.sentiment.label, 'negative');
+  assert.equal(negAnalysis.sentiment.score < 0, true);
+  assert.equal(negAnalysis.mode, 'deterministic');
+  assert.equal(negAnalysis.affectedGroups.length >= 2, true);
+  assert.equal(
+    negAnalysis.affectedGroups.some((g) => /Residents|Communities/i.test(g.group)),
+    true
+  );
+
+  const positiveArticle = normalizeFeedItem(
+    {
+      title: 'Historic peace agreement approved after breakthrough talks boost regional recovery',
+      url: 'https://example.org/peace-accord',
+      summary: 'Lawmakers welcomed the ceasefire accord and new funding support for rebuilding.',
+      publishedAt: nowIso,
+    },
+    { id: 'src_dw_de', name: 'DW', tier: 'tier1', category: 'world', language: 'en', country: 'de' },
+    nowIso
+  );
+  const posBody =
+    'Delegations approved a historic peace agreement and permanent ceasefire after months of constructive talks. Investors and regional businesses welcomed the accord, projecting strong growth, new hiring, and fresh investment funding for infrastructure recovery. Humanitarian aid agencies prepared relief support packages to help displaced families return home safely.';
+  const posAnalysis = analyzeArticleDeterministic(positiveArticle, posBody);
+  assert.doesNotThrow(() => ArticleAnalysisSchema.parse(posAnalysis));
+  assert.equal(posAnalysis.sentiment.label, 'positive');
+  assert.equal(posAnalysis.sentiment.score > 0, true);
+  assert.equal(posAnalysis.affectedGroups.length >= 2, true);
+});
+

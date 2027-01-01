@@ -302,3 +302,60 @@ export const AdminSettingsSchema = z.object({
 });
 
 export type AdminSettings = z.infer<typeof AdminSettingsSchema>;
+
+export const SentimentLabelSchema = z.enum(['positive', 'negative', 'neutral', 'mixed']);
+export type SentimentLabel = z.infer<typeof SentimentLabelSchema>;
+
+export const ImpactTypeSchema = z.enum(['positive', 'negative', 'mixed', 'uncertain']);
+export type ImpactType = z.infer<typeof ImpactTypeSchema>;
+
+export const ImpactSeveritySchema = z.enum(['high', 'medium', 'low']);
+export type ImpactSeverity = z.infer<typeof ImpactSeveritySchema>;
+
+export const AffectedGroupSchema = z.object({
+  group: z.string().min(1).max(100),
+  impactType: ImpactTypeSchema,
+  severity: ImpactSeveritySchema,
+  howAffected: z.string().min(1).max(360),
+});
+
+export type AffectedGroup = z.infer<typeof AffectedGroupSchema>;
+
+export const ArticleSentimentSchema = z.object({
+  label: SentimentLabelSchema,
+  score: z.number().int().min(-100).max(100),
+  confidence: z.number().int().min(0).max(100),
+  tone: z.string().min(1).max(80),
+  rationale: z.string().min(1).max(360),
+});
+
+export type ArticleSentiment = z.infer<typeof ArticleSentimentSchema>;
+
+export const ArticleAnalysisSchema = z.object({
+  sentiment: ArticleSentimentSchema,
+  summaryAnalysis: z.string().min(1).max(800),
+  keyTakeaways: z.array(z.string().min(1).max(280)).min(1).max(5),
+  affectedGroups: z.array(AffectedGroupSchema).min(1).max(6),
+  outlook: z.string().min(1).max(360),
+  mode: z.enum(['ai', 'deterministic']),
+  model: z.string().max(80).nullable(),
+  analyzedAt: z.string().datetime(),
+  notice: z.string().max(240).nullable(),
+});
+
+export type ArticleAnalysis = z.infer<typeof ArticleAnalysisSchema>;
+
+export const ArticleEnrichmentPayloadSchema = z.object({
+  articleId: z.string().regex(/^[a-f0-9]{64}$/),
+  contentHtml: z.string().max(50_000),
+  contentSource: z.enum(['publisher', 'feed_excerpt']),
+  fullTextAvailable: z.boolean(),
+  readingTimeMinutes: z.number().int().min(1).max(60),
+  wordCount: z.number().int().nonnegative(),
+  excerptReason: z.string().max(200).nullable(),
+  analysis: ArticleAnalysisSchema,
+  cached: z.boolean(),
+});
+
+export type ArticleEnrichmentPayload = z.infer<typeof ArticleEnrichmentPayloadSchema>;
+

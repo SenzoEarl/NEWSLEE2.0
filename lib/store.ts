@@ -7,6 +7,8 @@
 
 import { randomUUID } from 'node:crypto';
 import {
+  ARTICLE_ANALYSIS_CACHE_TTL_SECONDS,
+  ARTICLE_ENRICH_CACHE_TTL_SECONDS,
   CACHE_FRESH_SECONDS,
   CACHE_TOTAL_TTL_SECONDS,
   CIRCUIT_BREAKER_OPEN_MS,
@@ -19,6 +21,7 @@ import {
 import type {
   AdminSettings,
   Article,
+  ArticleAnalysis,
   RecommendationResponse,
   SourceRecord,
 } from './schemas';
@@ -134,6 +137,17 @@ interface FeedBatchEvent {
   count: number;
 }
 
+export interface CachedArticleEnrichment {
+  articleId: string;
+  contentHtml: string;
+  plainText: string;
+  contentSource: 'publisher' | 'feed_excerpt';
+  fullTextAvailable: boolean;
+  readingTimeMinutes: number;
+  wordCount: number;
+  excerptReason: string | null;
+}
+
 interface StoreState {
   // 9 Configuration Tables (NO news content allowed)
   adminUsers: Map<string, AdminUserRow>;
@@ -156,6 +170,8 @@ interface StoreState {
   sseReplayBuffer: FeedBatchEvent[];
   rateLimits: Map<string, { count: number; resetAtMs: number }>;
   recommendationCache: Map<string, { response: RecommendationResponse; expiresAtMs: number }>;
+  articleEnrichmentCache: Map<string, { value: CachedArticleEnrichment; expiresAtMs: number }>;
+  articleAnalysisCache: Map<string, { value: ArticleAnalysis; expiresAtMs: number }>;
   countriesDirectoryCache: { entries: CountryMeta[]; expiresAtMs: number } | null;
   lastLiveSyncAtMs: number;
   circuitBreakers: Map<string, CircuitBreakerState>;
@@ -239,6 +255,8 @@ function createInitialState(): StoreState {
     sseReplayBuffer: [],
     rateLimits: new Map(),
     recommendationCache: new Map(),
+    articleEnrichmentCache: new Map(),
+    articleAnalysisCache: new Map(),
     countriesDirectoryCache: null,
     lastLiveSyncAtMs: 0,
     circuitBreakers: new Map(),
@@ -268,6 +286,16 @@ export function pruneExpiredCache(nowMs = Date.now()): void {
   for (const [key, entry] of store.recommendationCache.entries()) {
     if (entry.expiresAtMs <= nowMs) {
       store.recommendationCache.delete(key);
+    }
+  }
+  for (const [key, entry] of store.articleEnrichmentCache.entries()) {
+    if (entry.expiresAtMs <= nowMs) {
+      store.articleEnrichmentCache.delete(key);
+    }
+  }
+  for (const [key, entry] of store.articleAnalysisCache.entries()) {
+    if (entry.expiresAtMs <= nowMs) {
+      store.articleAnalysisCache.delete(key);
     }
   }
 }
@@ -410,6 +438,32 @@ export function setCachedRecommendation(key: string, response: RecommendationRes
   getStore().recommendationCache.set(key, {
     response,
     expiresAtMs: Date.now() + RECOMMENDATION_CACHE_TTL_SECONDS * 1000,
+  });
+}
+
+export function getCachedArticleEnrichment(articleId: string): CachedArticleEnrichment | null {
+  pruneExpiredCache();
+  const entry = getStore().articleEnrichmentCache.get(articleId);
+  return entry ? { ...entry.value } : null;
+}
+
+export function setCachedArticleEnrichment(value: CachedArticleEnrichment): void {
+  getStore().articleEnrichmentCache.set(value.articleId, {
+    value: { ...value },
+    expiresAtMs: Date.now() + ARTICLE_ENRICH_CACHE_TTL_SECONDS * 1000,
+  });
+}
+
+export function getCachedArticleAnalysis(cacheKey: string): ArticleAnalysis | null {
+  pruneExpiredCache();
+  const entry = getStore().articleAnalysisCache.get(cacheKey);
+  return entry ? { ...entry.value } : null;
+}
+
+export function setCachedArticleAnalysis(cacheKey: string, value: ArticleAnalysis): void {
+  getStore().articleAnalysisCache.set(cacheKey, {
+    value: { ...value },
+    expiresAtMs: Date.now() + ARTICLE_ANALYSIS_CACHE_TTL_SECONDS * 1000,
   });
 }
 
