@@ -789,6 +789,9 @@ test('analyzeArticleDeterministic produces grounded sentiment polarity and affec
     negAnalysis.affectedGroups.some((g) => /Residents|Communities/i.test(g.group)),
     true
   );
+  assert.equal(negAnalysis.economicAnalysis.outlook, 'negative');
+  assert.equal(negAnalysis.economicAnalysis.affectedSectors.length >= 1, true);
+  assert.equal(negAnalysis.economicAnalysis.costAndPricePressure.length > 0, true);
 
   const positiveArticle = normalizeFeedItem(
     {
@@ -807,5 +810,28 @@ test('analyzeArticleDeterministic produces grounded sentiment polarity and affec
   assert.equal(posAnalysis.sentiment.label, 'positive');
   assert.equal(posAnalysis.sentiment.score > 0, true);
   assert.equal(posAnalysis.affectedGroups.length >= 2, true);
+  assert.equal(posAnalysis.economicAnalysis.outlook, 'positive');
+  assert.equal(
+    posAnalysis.economicAnalysis.affectedSectors.some((s) => /Finance|Real Estate/i.test(s)),
+    true
+  );
+
+  const quietArticle = normalizeFeedItem(
+    {
+      title: 'Astronomers catalog distant crater silhouette on icy moon',
+      url: 'https://example.org/icy-moon-crater',
+      summary: 'Archival telescope frames reveal ridge geometry along the polar plateau.',
+      publishedAt: nowIso,
+    },
+    { id: 'src_dw_de', name: 'DW', tier: 'tier1', category: 'science', language: 'en', country: 'de' },
+    nowIso
+  );
+  const quietAnalysis = analyzeArticleDeterministic(
+    quietArticle,
+    'Astronomers catalogued a crater silhouette on a distant icy moon using archival telescope frames.'
+  );
+  assert.doesNotThrow(() => ArticleAnalysisSchema.parse(quietAnalysis));
+  assert.equal(quietAnalysis.economicAnalysis.outlook, 'minimal');
+  assert.equal(quietAnalysis.economicAnalysis.severity, 'negligible');
 });
 

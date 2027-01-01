@@ -5,6 +5,7 @@ import {
   AlertCircle,
   BookOpen,
   ChevronDown,
+  Landmark,
   Minus,
   RefreshCw,
   TrendingDown,
@@ -15,6 +16,9 @@ import type {
   AffectedGroup,
   ArticleAnalysis,
   ArticleEnrichmentPayload,
+  EconomicAnalysis,
+  EconomicOutlook,
+  EconomicSeverity,
   ImpactSeverity,
   ImpactType,
   SentimentLabel,
@@ -94,6 +98,105 @@ function formatSeverityLabel(severity: ImpactSeverity): string {
     default:
       return 'Limited';
   }
+}
+
+function getEconomicOutlookMeta(outlook: EconomicOutlook): {
+  label: string;
+  textClass: string;
+  Icon: typeof TrendingUp;
+} {
+  switch (outlook) {
+    case 'positive':
+      return { label: 'Expansionary / Positive', textClass: 'text-[#14532d]', Icon: TrendingUp };
+    case 'negative':
+      return { label: 'Pressure / Adverse', textClass: 'text-[#9a3412]', Icon: TrendingDown };
+    case 'mixed':
+      return { label: 'Mixed Signals', textClass: 'text-[#1e3a8a]', Icon: Minus };
+    case 'minimal':
+      return { label: 'Minimal Direct Impact', textClass: 'text-[#57534e]', Icon: Minus };
+    default:
+      return { label: 'Neutral / Indirect', textClass: 'text-[#44403c]', Icon: Minus };
+  }
+}
+
+function formatEconomicSeverity(severity: EconomicSeverity): string {
+  switch (severity) {
+    case 'high':
+      return 'High exposure';
+    case 'medium':
+      return 'Moderate exposure';
+    case 'low':
+      return 'Low exposure';
+    default:
+      return 'Negligible';
+  }
+}
+
+function EconomicAnalysisBlock({ economic }: { economic: EconomicAnalysis }) {
+  const { label, textClass, Icon } = getEconomicOutlookMeta(economic.outlook);
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd6] pb-2">
+        <div className="flex items-center gap-2">
+          <Landmark className="h-4 w-4 text-[#1e3a8a]" aria-hidden="true" />
+          <h3 className="font-serif text-lg font-medium text-[#1c1917]">Economic Analysis</h3>
+        </div>
+        <span className={`inline-flex items-center gap-1 font-mono text-[11px] font-medium ${textClass}`}>
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          {label}
+          <span className="text-[#78716c]">· {formatEconomicSeverity(economic.severity)}</span>
+        </span>
+      </div>
+
+      <div className="mt-4 space-y-4 border border-[#e4dfd6] bg-[#fdfbf8] p-4 sm:p-5">
+        <p className="text-[15px] leading-relaxed text-[#292524]">{economic.summary}</p>
+
+        <div className="grid grid-cols-1 gap-4 border-t border-[#efe9de] pt-4 sm:grid-cols-2">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#78716c]">
+              Cost &amp; Price Pressure
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#44403c]">
+              {economic.costAndPricePressure}
+            </p>
+          </div>
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#78716c]">
+              Business &amp; Market Signal
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#44403c]">
+              {economic.marketSignal}
+            </p>
+          </div>
+        </div>
+
+        {(economic.affectedSectors.length > 0 || economic.drivers.length > 0) && (
+          <div className="grid grid-cols-1 gap-3 border-t border-[#efe9de] pt-3.5 text-xs sm:grid-cols-2">
+            {economic.affectedSectors.length > 0 && (
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#78716c]">
+                  Affected Sectors
+                </p>
+                <p className="mt-1 font-medium text-[#1c1917]">
+                  {economic.affectedSectors.map(formatLabelTitle).join(' · ')}
+                </p>
+              </div>
+            )}
+            {economic.drivers.length > 0 && (
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#78716c]">
+                  Key Economic Drivers
+                </p>
+                <p className="mt-1 text-[#44403c]">
+                  {economic.drivers.map(formatSentenceStart).join(' · ')}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function formatLabelTitle(input: string): string {
@@ -251,6 +354,9 @@ function SentimentAndImpactPanel({
           </div>
         </div>
       </div>
+
+      {/* Level 1: Economic Analysis */}
+      <EconomicAnalysisBlock economic={analysis.economicAnalysis} />
 
       {/* Level 1: Biggest Affected Groups */}
       <div>

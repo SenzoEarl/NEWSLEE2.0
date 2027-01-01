@@ -331,11 +331,30 @@ export const ArticleSentimentSchema = z.object({
 
 export type ArticleSentiment = z.infer<typeof ArticleSentimentSchema>;
 
+export const EconomicOutlookSchema = z.enum(['positive', 'negative', 'neutral', 'mixed', 'minimal']);
+export type EconomicOutlook = z.infer<typeof EconomicOutlookSchema>;
+
+export const EconomicSeveritySchema = z.enum(['high', 'medium', 'low', 'negligible']);
+export type EconomicSeverity = z.infer<typeof EconomicSeveritySchema>;
+
+export const EconomicAnalysisSchema = z.object({
+  outlook: EconomicOutlookSchema,
+  severity: EconomicSeveritySchema,
+  summary: z.string().min(1).max(520),
+  affectedSectors: z.array(z.string().min(1).max(80)).max(6),
+  costAndPricePressure: z.string().min(1).max(300),
+  marketSignal: z.string().min(1).max(300),
+  drivers: z.array(z.string().min(1).max(160)).max(4),
+});
+
+export type EconomicAnalysis = z.infer<typeof EconomicAnalysisSchema>;
+
 export const ArticleAnalysisSchema = z.object({
   sentiment: ArticleSentimentSchema,
   summaryAnalysis: z.string().min(1).max(800),
   keyTakeaways: z.array(z.string().min(1).max(280)).min(1).max(5),
   affectedGroups: z.array(AffectedGroupSchema).min(1).max(6),
+  economicAnalysis: EconomicAnalysisSchema,
   outlook: z.string().min(1).max(360),
   mode: z.enum(['ai', 'deterministic']),
   model: z.string().max(80).nullable(),
