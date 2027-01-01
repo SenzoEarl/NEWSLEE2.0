@@ -28,7 +28,7 @@ import {
 } from './source-links';
 import { extractItemsFromJsonFeed } from './adapters/json';
 import { extractRssItemsFromXml } from './adapters/rss';
-import { buildProviderHeaders, syncAllEnabledSourcesIfNeeded } from './ingestion';
+import { buildProviderHeaders, resolveArticleWithSync, syncAllEnabledSourcesIfNeeded } from './ingestion';
 import { listCountries, normalizeCountryCode } from './countries';
 import { encryptSecret, maskSecretHint } from './crypto';
 import { getConfig } from './config';
@@ -694,4 +694,28 @@ test('Full ISO country catalog exposes global plus 240+ unique countries and sor
   assert.equal(all[0]?.code, active[0]?.code);
   const filtered = listCountries({ q: 'south' });
   assert.equal(filtered.some((c) => c.code === 'za'), true);
+});
+
+test('resolveArticleWithSync rejects malformed IDs immediately and returns cached articles without syncing', async () => {
+  resetStoreForTests();
+  const invalid = await resolveArticleWithSync('not-a-valid-id', '00000000-0000-4000-8000-000000000050');
+  assert.equal(invalid, null);
+  assert.equal(getStore().lastLiveSyncAtMs, 0);
+
+  const nowMs = Date.now();
+  const article = normalizeFeedItem(
+    {
+      title: 'Cold Start Safe Dispatch',
+      url: 'https://example.org/cold-start-safe',
+      summary: 'Ensures cached lookup resolves instantaneously.',
+      publishedAt: new Date(nowMs - 2 * 60_000).toISOString(),
+    },
+    { id: 'src_ft_wire', name: 'BBC World', tier: 'tier1', category: 'world', language: 'en' },
+    new Date(nowMs).toISOString()
+  );
+  writeArticlesToCache([article], 'src_ft_wire', { nowMs });
+
+  const resolved = await resolveArticleWithSync(article.id, '00000000-0000-4000-8000-000000000051');
+  assert.equal(resolved?.id, article.id);
+  assert.equal(getStore().lastLiveSyncAtMs, 0);
 });

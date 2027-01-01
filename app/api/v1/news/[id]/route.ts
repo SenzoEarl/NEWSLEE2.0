@@ -4,8 +4,8 @@
 
 import { authorizePublicRequest } from '@/lib/auth';
 import { NotFoundError, okResponse, toApiResponse } from '@/lib/errors';
+import { resolveArticleWithSync } from '@/lib/ingestion';
 import { getCorrelationId } from '@/lib/logger';
-import { getNewsById } from '@/lib/news';
 
 export async function GET(
   request: Request,
@@ -15,7 +15,7 @@ export async function GET(
   try {
     const rateHeaders = authorizePublicRequest(request, 'news:read');
     const { id } = await context.params;
-    const article = getNewsById(id);
+    const article = await resolveArticleWithSync(id, correlationId);
     if (!article) {
       throw new NotFoundError('Article has expired from the 60-minute cache window or was not found.');
     }

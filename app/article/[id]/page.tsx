@@ -9,7 +9,8 @@ import { PublicHeader } from '@/components/PublicHeader';
 import { classifyBreakingUrgency, formatBreakingUrgencyLabel } from '@/lib/breaking';
 import { getCountryName } from '@/lib/countries';
 import { formatRelativeTime, formatTierLabel, formatUtcDate, getRenderTimestampMs } from '@/lib/format';
-import { getNewsById, getPublicSourceById, queryNews } from '@/lib/news';
+import { resolveArticleWithSync } from '@/lib/ingestion';
+import { getPublicSourceById, queryNews } from '@/lib/news';
 import { sanitizeHtml } from '@/lib/sanitize';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export async function generateMetadata(context: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await context.params;
-  const article = getNewsById(id);
+  const article = await resolveArticleWithSync(id, 'ssr-article-meta');
   if (!article) {
     return { title: 'Dispatch Expired' };
   }
@@ -39,7 +40,7 @@ export default async function ArticlePage(context: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await context.params;
-  const article = getNewsById(id);
+  const article = await resolveArticleWithSync(id, 'ssr-article');
   if (!article) {
     notFound();
   }

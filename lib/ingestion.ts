@@ -15,13 +15,14 @@ import {
 import { decryptSecret } from './crypto';
 import { dedupeArticles } from './dedupe';
 import { logEvent } from './logger';
-import type { SourceRecord } from './schemas';
+import type { Article, SourceRecord } from './schemas';
 import { isPlaceholderHost } from './source-links';
 import {
   getStore,
   isCircuitOpen,
   isSourceFreshInCache,
   markSourceArticlesStale,
+  readCachedArticleById,
   recordSourceFailure,
   recordSourceSuccess,
   writeArticlesToCache,
@@ -338,4 +339,16 @@ export async function syncAllEnabledSourcesIfNeeded(
 
   globalForSync.__newsleeActiveSyncPromise = runPromise;
   return runPromise;
+}
+
+export async function resolveArticleWithSync(
+  id: string,
+  correlationId: string
+): Promise<Article | null> {
+  if (!/^[a-f0-9]{64}$/.test(id)) return null;
+  const cached = readCachedArticleById(id);
+  if (cached) return cached;
+
+  await syncAllEnabledSourcesIfNeeded(correlationId);
+  return readCachedArticleById(id);
 }
