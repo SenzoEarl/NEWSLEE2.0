@@ -66,7 +66,7 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
       },
       '/api/v1/news': {
         get: {
-          summary: 'List cached articles with cursor pagination',
+          summary: 'List breaking and cached articles with cursor pagination',
           parameters: [
             { name: 'q', in: 'query', schema: { type: 'string' } },
             { name: 'source', in: 'query', schema: { type: 'string' } },
@@ -74,15 +74,17 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
             { name: 'tier', in: 'query', schema: { type: 'string', enum: ['tier1', 'tier2', 'tier3'] } },
             { name: 'language', in: 'query', schema: { type: 'string' } },
             { name: 'country', in: 'query', schema: { type: 'string' } },
+            { name: 'breaking', in: 'query', schema: { type: 'string', enum: ['1', '0', 'true', 'false'] } },
+            { name: 'sort', in: 'query', schema: { type: 'string', enum: ['latest', 'breaking'] } },
             { name: 'cursor', in: 'query', schema: { type: 'string' } },
             { name: 'limit', in: 'query', schema: { type: 'integer', maximum: 50, default: 20 } },
           ],
-          responses: { '200': { description: 'Paginated news page' }, '429': { description: 'Rate limited' } },
+          responses: { '200': { description: 'Paginated breaking news page' }, '429': { description: 'Rate limited' } },
         },
       },
       '/api/v1/news/sync': {
         post: {
-          summary: 'Trigger coalesced real-time feed sync across enabled sources (45s cooldown)',
+          summary: 'Trigger coalesced real-time feed sync across enabled sources (30s cooldown)',
           responses: { '200': { description: 'Sync summary' }, '429': { description: 'Rate limited' } },
         },
       },

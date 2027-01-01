@@ -27,7 +27,7 @@ function AdminSourcesContent({ csrfToken, showCreate, onCloseCreate }: AdminSour
   const [url, setUrl] = useState('');
   const [type, setType] = useState<'rss' | 'json' | 'provider'>('rss');
   const [tier, setTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
-  const [category, setCategory] = useState('markets');
+  const [category, setCategory] = useState('breaking');
   const [country, setCountry] = useState('global');
   const [scheduleMinutes, setScheduleMinutes] = useState(15);
 

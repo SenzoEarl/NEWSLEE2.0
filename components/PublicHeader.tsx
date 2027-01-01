@@ -11,7 +11,7 @@ import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
 
 const NAV_LINKS = [
-  { href: '/', label: 'Feed' },
+  { href: '/', label: 'Breaking' },
   { href: '/search', label: 'Search' },
   { href: '/sources', label: 'Sources' },
   { href: '/about', label: 'About' },

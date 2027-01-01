@@ -11,19 +11,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
-import { ChevronDown, ChevronUp, Globe2, Radio, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronUp, Globe2, Radio, RefreshCw, SlidersHorizontal, Zap } from 'lucide-react';
+import {
+  classifyBreakingUrgency,
+  formatBreakingUrgencyLabel,
+  summarizeBreakingCounts,
+} from '@/lib/breaking';
 import type { Article, CountrySummary, NewsPage, PublicSource } from '@/lib/schemas';
-import { LIVE_SYNC_INTERVAL_MS, TOPICS } from '@/lib/constants';
+import { DEFAULT_NEWS_LIMIT, LIVE_SYNC_INTERVAL_MS, TOPICS } from '@/lib/constants';
 import { formatRelativeTime, formatTierLabel } from '@/lib/format';
 import { ArticleImage } from './ArticleImage';
+import { PaginationBar } from './PaginationBar';
 
 interface NewsFeedClientProps {
   initialPage: NewsPage;
-  sources: PublicSource[];
+  initialSources: PublicSource[];
   initialCountries: CountrySummary[];
+  renderedAtMs?: number;
 }
 
-const HOME_FEED_LIMIT = 30;
+const HOME_FEED_LIMIT = DEFAULT_NEWS_LIMIT;
 
 function selectDiverseHeroStories(
   items: Article[],
@@ -62,6 +69,16 @@ function selectDiverseHeroStories(
     }
   }
 
+  if (hero.length > 1 && !hero[0]?.imageUrl) {
+    const firstWithImageIdx = hero.findIndex((item) => Boolean(item.imageUrl));
+    if (firstWithImageIdx > 0) {
+      const [visualLead] = hero.splice(firstWithImageIdx, 1);
+      if (visualLead) {
+        hero.unshift(visualLead);
+      }
+    }
+  }
+
   return {
     leadStory: hero[0],
     secondaryStories: hero.slice(1, 4),
@@ -71,22 +88,30 @@ function selectDiverseHeroStories(
 
 export function NewsFeedClient({
   initialPage,
-  sources,
+  initialSources,
   initialCountries,
+  renderedAtMs,
 }: NewsFeedClientProps) {
   const [page, setPage] = useState<NewsPage>(initialPage);
+  const [sources, setSources] = useState<PublicSource[]>(initialSources);
   const [countries, setCountries] = useState<CountrySummary[]>(initialCountries);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [liveMode, setLiveMode] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => renderedAtMs ?? 0);
+
+  // Cursor-based pagination state (index 0 is always page 1's null cursor)
+  const [cursorHistory, setCursorHistory] = useState<Array<string | null>>([null]);
+  const [pageNumber, setPageNumber] = useState(1);
 
   // Progressive disclosure level 2 & 3 for filters
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // Active filter values
+  const [breakingOnly, setBreakingOnly] = useState(false);
   const [country, setCountry] = useState('');
   const [category, setCategory] = useState('');
   const [sourceId, setSourceId] = useState('');
@@ -97,6 +122,7 @@ export function NewsFeedClient({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [liveCount, setLiveCount] = useState(0);
 
+  const feedTopRef = useRef<HTMLDivElement>(null);
   const feedSeqRef = useRef(initialPage.feedSeq);
   useEffect(() => {
     feedSeqRef.current = page.feedSeq;
@@ -107,25 +133,56 @@ export function NewsFeedClient({
     liveModeRef.current = liveMode;
   }, [liveMode]);
 
-  const refreshCountries = useCallback(async () => {
+  const pageNumberRef = useRef(pageNumber);
+  useEffect(() => {
+    pageNumberRef.current = pageNumber;
+  }, [pageNumber]);
+
+  useEffect(() => {
+    const initialTick = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => {
+      window.clearTimeout(initialTick);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const refreshMeta = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/countries', { cache: 'no-store' });
-      const json = (await res.json()) as { data?: { countries: CountrySummary[] } };
-      if (res.ok && json.data?.countries) {
-        setCountries(json.data.countries);
+      const [countriesRes, sourcesRes] = await Promise.all([
+        fetch('/api/v1/countries', { cache: 'no-store' }),
+        fetch('/api/v1/sources', { cache: 'no-store' }),
+      ]);
+      if (countriesRes.ok) {
+        const json = (await countriesRes.json()) as { data?: { countries: CountrySummary[] } };
+        if (json.data?.countries) {
+          setCountries(json.data.countries);
+        }
+      }
+      if (sourcesRes.ok) {
+        const json = (await sourcesRes.json()) as { data?: { sources: PublicSource[] } };
+        if (json.data?.sources) {
+          setSources(json.data.sources);
+        }
       }
     } catch {
-      // Keep last known country directory when transient request fails.
+      // Keep last known metadata when transient request fails.
     }
   }, []);
 
   const fetchFeed = useCallback(
-    async (opts?: { cursor?: string | null; append?: boolean; silent?: boolean }) => {
+    async (opts?: { cursor?: string | null; resetPage?: boolean; silent?: boolean }) => {
       if (!opts?.silent) setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams();
         params.set('limit', String(HOME_FEED_LIMIT));
+        params.set('sort', 'breaking');
+        if (breakingOnly) params.set('breaking', '1');
         if (country) params.set('country', country);
         if (category) params.set('category', category);
         if (sourceId) params.set('source', sourceId);
@@ -141,24 +198,23 @@ export function NewsFeedClient({
           error?: { message: string; correlationId: string };
         };
         if (!res.ok || !json.data) {
-          throw new Error(json.error?.message ?? 'Unable to load the current news window.');
+          throw new Error(json.error?.message ?? 'Unable to load the current breaking news window.');
         }
         setLiveCount(0);
-        setPage((prev) =>
-          opts?.append
-            ? {
-                ...json.data!,
-                items: [...prev.items, ...json.data!.items],
-              }
-            : json.data!
-        );
+        if (opts?.resetPage) {
+          setCursorHistory([null]);
+          setPageNumber(1);
+        }
+        setPage(json.data);
+        return json.data;
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to refresh feed.');
+        setError(err instanceof Error ? err.message : 'Unable to refresh breaking wire.');
+        return null;
       } finally {
         if (!opts?.silent) setLoading(false);
       }
     },
-    [country, category, sourceId, tier, language]
+    [breakingOnly, country, category, sourceId, tier, language]
   );
 
   const triggerLiveSync = useCallback(
@@ -181,13 +237,22 @@ export function NewsFeedClient({
         };
         if (res.ok && json.data) {
           setLastSyncedAt(json.data.syncedAt);
-          if (json.data.newArticles > 0 || json.data.feedSeq > feedSeqRef.current) {
-            await Promise.all([
-              fetchFeed({ silent: Boolean(opts?.silent) }),
-              refreshCountries(),
-            ]);
+          const hasNew = json.data.newArticles > 0 || json.data.feedSeq > feedSeqRef.current;
+          if (hasNew) {
+            if (pageNumberRef.current === 1) {
+              await Promise.all([
+                fetchFeed({ resetPage: true, silent: Boolean(opts?.silent) }),
+                refreshMeta(),
+              ]);
+            } else {
+              setLiveCount((prev) => prev + Math.max(1, json.data!.newArticles));
+              await refreshMeta();
+            }
           } else if (!opts?.silent) {
-            await Promise.all([fetchFeed({ silent: false }), refreshCountries()]);
+            await Promise.all([
+              fetchFeed({ resetPage: true, silent: false }),
+              refreshMeta(),
+            ]);
           }
         }
       } catch {
@@ -196,11 +261,11 @@ export function NewsFeedClient({
         if (!opts?.silent) setSyncing(false);
       }
     },
-    [fetchFeed, refreshCountries]
+    [fetchFeed, refreshMeta]
   );
 
   // Sync filters when changed (skip redundant initial mount fetch)
-  const hasFilters = Boolean(country || category || sourceId || tier || language);
+  const hasFilters = Boolean(breakingOnly || country || category || sourceId || tier || language);
   const [didInteract, setDidInteract] = useState(false);
 
   useEffect(() => {
@@ -208,6 +273,8 @@ export function NewsFeedClient({
     let active = true;
     const params = new URLSearchParams();
     params.set('limit', String(HOME_FEED_LIMIT));
+    params.set('sort', 'breaking');
+    if (breakingOnly) params.set('breaking', '1');
     if (country) params.set('country', country);
     if (category) params.set('category', category);
     if (sourceId) params.set('source', sourceId);
@@ -219,20 +286,22 @@ export function NewsFeedClient({
       .then(({ ok, json }: { ok: boolean; json: { data?: NewsPage; error?: { message: string } } }) => {
         if (!active) return;
         if (!ok || !json.data) {
-          setError(json.error?.message ?? 'Unable to load the current news window.');
+          setError(json.error?.message ?? 'Unable to load the current breaking news window.');
           return;
         }
         setError(null);
         setLiveCount(0);
+        setCursorHistory([null]);
+        setPageNumber(1);
         setPage(json.data);
       })
       .catch(() => {
-        if (active) setError('Unable to refresh feed.');
+        if (active) setError('Unable to refresh breaking wire.');
       });
     return () => {
       active = false;
     };
-  }, [country, category, sourceId, tier, language, didInteract]);
+  }, [breakingOnly, country, category, sourceId, tier, language, didInteract]);
 
   // Continuous live synchronization across all active sources and feeds
   useEffect(() => {
@@ -249,18 +318,19 @@ export function NewsFeedClient({
     };
   }, [liveMode, triggerLiveSync]);
 
-  // Listen to SSE feed updates; auto-apply when Live mode is enabled, otherwise show arrival banner
+  // Listen to SSE feed updates; auto-apply on page 1 when Live mode is enabled, otherwise show arrival banner
   useEffect(() => {
     const es = new EventSource(`/api/v1/news/stream?cursor=${initialPage.feedSeq}`);
     es.addEventListener('news.batch', (event) => {
       try {
         const data = JSON.parse((event as MessageEvent).data) as { count?: number; seq?: number };
         if (typeof data.seq === 'number' && data.seq > feedSeqRef.current) {
-          if (liveModeRef.current) {
-            void fetchFeed({ silent: true });
-            void refreshCountries();
+          if (liveModeRef.current && pageNumberRef.current === 1) {
+            void fetchFeed({ resetPage: true, silent: true });
+            void refreshMeta();
           } else {
             setLiveCount((c) => c + (data.count ?? 1));
+            void refreshMeta();
           }
         }
       } catch {
@@ -270,7 +340,7 @@ export function NewsFeedClient({
     return () => {
       es.close();
     };
-  }, [initialPage.feedSeq, fetchFeed, refreshCountries]);
+  }, [initialPage.feedSeq, fetchFeed, refreshMeta]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -283,6 +353,7 @@ export function NewsFeedClient({
 
   const resetFilters = () => {
     setDidInteract(true);
+    setBreakingOnly(false);
     setCountry('');
     setCategory('');
     setSourceId('');
@@ -290,69 +361,134 @@ export function NewsFeedClient({
     setLanguage('');
   };
 
+  const handleNextPage = async () => {
+    if (!page.nextCursor || loading) return;
+    const nextCursor = page.nextCursor;
+    const nextPage = pageNumber + 1;
+    const loaded = await fetchFeed({ cursor: nextCursor });
+    if (loaded) {
+      setCursorHistory((prev) => {
+        const updated = prev.slice(0, pageNumber);
+        updated[pageNumber] = nextCursor;
+        return updated;
+      });
+      setPageNumber(nextPage);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handlePreviousPage = async () => {
+    if (pageNumber <= 1 || loading) return;
+    const prevPage = pageNumber - 1;
+    const prevCursor = cursorHistory[prevPage - 1] ?? null;
+    const loaded = await fetchFeed({ cursor: prevCursor });
+    if (loaded) {
+      setPageNumber(prevPage);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const activeCountries = countries.filter((c) => c.articleCount > 0 || c.sourceCount > 0);
-  const { leadStory, secondaryStories, archiveStories } = selectDiverseHeroStories(
-    page.items,
-    !sourceId && !country
+  const activeSourceCount = sources.filter((s) => s.articleCount > 0).length;
+  const isFirstPage = pageNumber === 1;
+  const { leadStory, secondaryStories, archiveStories } = isFirstPage
+    ? selectDiverseHeroStories(page.items, !sourceId && !country)
+    : { leadStory: undefined, secondaryStories: [] as Article[], archiveStories: page.items };
+  const activeNowMs = nowMs || (page.items[0] ? Date.parse(page.items[0].publishedAt) : 0);
+  const breakingSummary = summarizeBreakingCounts(page.items, activeNowMs);
+  const latestFlash = page.items.find(
+    (item) => classifyBreakingUrgency(item, activeNowMs) === 'flash'
   );
+  const leadUrgency = leadStory ? classifyBreakingUrgency(leadStory, activeNowMs) : 'standard';
 
   return (
-    <div className="space-y-8">
+    <div ref={feedTopRef} className="space-y-8 scroll-mt-24">
       {/* Masthead & Live Controls */}
       <section className="border-b border-[#1c1917]/20 pb-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
+          <div className="min-w-0 flex-1">
             <h1 className="font-serif text-3xl font-medium tracking-tight text-[#1c1917] sm:text-4xl lg:text-[2.75rem] text-balance">
-              Live Edition
+              Breaking News
             </h1>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#57534e]">
-              <span className="whitespace-nowrap">{page.totalCached} dispatches</span>
-              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-              <span className="whitespace-nowrap">{sources.length} feeds</span>
-              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-              <span className="whitespace-nowrap">{activeCountries.length} regions</span>
-              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-              <span className="whitespace-nowrap">30m fresh window</span>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[#57534e]">
+              {isFirstPage ? (
+                <span className="font-medium text-[#9a3412] tabular-nums whitespace-nowrap">
+                  {breakingSummary.flashCount} flash {breakingSummary.flashCount === 1 ? 'alert' : 'alerts'}
+                </span>
+              ) : (
+                <span className="font-medium text-[#1c1917] tabular-nums whitespace-nowrap">
+                  Page {pageNumber} of {Math.max(1, Math.ceil(page.totalMatched / HOME_FEED_LIMIT))}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-2 tabular-nums whitespace-nowrap">
+                <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+                {page.totalCached} live items
+              </span>
+              <span className="inline-flex items-center gap-2 tabular-nums whitespace-nowrap">
+                <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+                {activeSourceCount}/{sources.length} wires live
+              </span>
+              <span className="inline-flex items-center gap-2 tabular-nums whitespace-nowrap">
+                <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+                {activeCountries.length} regions
+              </span>
+              <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+                30m fresh
+              </span>
               {lastSyncedAt && (
-                <>
-                  <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-                  <span className="font-mono text-xs tabular-nums whitespace-nowrap">
-                    Synced {formatRelativeTime(lastSyncedAt)}
-                  </span>
-                </>
+                <span className="font-mono text-xs tabular-nums text-[#78716c] whitespace-nowrap">
+                  Synced {formatRelativeTime(lastSyncedAt, nowMs || Date.parse(lastSyncedAt))}
+                </span>
               )}
               {page.isStale && (
-                <>
-                  <span aria-hidden="true" className="text-[#a8a29e]">·</span>
-                  <span className="font-medium text-[#9a3412] whitespace-nowrap">Stale cache</span>
-                </>
+                <span className="font-medium text-[#9a3412] whitespace-nowrap">
+                  Stale cache
+                </span>
               )}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
             {liveCount > 0 && (
               <button
                 type="button"
-                onClick={() => void fetchFeed()}
-                className="inline-flex items-center gap-2 border border-[#1e3a8a] bg-[#1e3a8a] px-3.5 py-2 text-xs font-medium text-[#fbf9f5] transition-colors hover:bg-[#172554]"
+                onClick={() => void fetchFeed({ resetPage: true })}
+                className="inline-flex items-center gap-1.5 border border-[#9a3412] bg-[#9a3412] px-3 py-1.5 text-xs font-medium text-[#fbf9f5] transition-colors hover:bg-[#7c2d12] whitespace-nowrap shrink-0"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                Load {liveCount} new {liveCount === 1 ? 'dispatch' : 'dispatches'}
+                Load {liveCount} {liveCount === 1 ? 'bulletin' : 'bulletins'}
               </button>
             )}
 
             <button
               type="button"
+              onClick={() => {
+                setDidInteract(true);
+                setBreakingOnly((prev) => !prev);
+              }}
+              aria-pressed={breakingOnly}
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                breakingOnly
+                  ? 'border-[#9a3412] bg-[#9a3412] text-[#fbf9f5]'
+                  : 'border-[#d6cebe] bg-transparent text-[#1c1917] hover:border-[#9a3412]'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" />
+              Breaking only
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLiveMode((prev) => !prev)}
               aria-pressed={liveMode}
-              className={`inline-flex items-center gap-2 border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 liveMode
                   ? 'border-[#1e3a8a] bg-[#1e3a8a]/10 text-[#1e3a8a]'
                   : 'border-[#d6cebe] bg-transparent text-[#57534e] hover:border-[#1c1917] hover:text-[#1c1917]'
               }`}
             >
-              <Radio className={`h-3.5 w-3.5 ${liveMode ? 'animate-pulse' : ''}`} />
+              <Radio className="h-3.5 w-3.5" />
               {liveMode ? 'Live sync: On' : 'Live sync: Paused'}
             </button>
 
@@ -360,7 +496,7 @@ export function NewsFeedClient({
               type="button"
               onClick={() => setFiltersOpen((prev) => !prev)}
               aria-expanded={filtersOpen}
-              className={`inline-flex items-center gap-2 border px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 filtersOpen || hasFilters
                   ? 'border-[#1c1917] bg-[#1c1917] text-[#fbf9f5]'
                   : 'border-[#d6cebe] bg-transparent text-[#1c1917] hover:border-[#1c1917]'
@@ -374,8 +510,8 @@ export function NewsFeedClient({
               type="button"
               onClick={() => void triggerLiveSync({ silent: false })}
               disabled={loading || syncing}
-              aria-label="Sync and refresh all feeds"
-              className="inline-flex items-center gap-2 border border-[#d6cebe] px-3.5 py-2 text-xs font-medium text-[#1c1917] transition-colors hover:border-[#1c1917] disabled:opacity-50 whitespace-nowrap shrink-0"
+              aria-label="Sync and refresh all breaking wires"
+              className="inline-flex items-center gap-1.5 border border-[#d6cebe] px-3 py-1.5 text-xs font-medium text-[#1c1917] transition-colors hover:border-[#1c1917] disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading || syncing ? 'animate-spin' : ''}`} />
               Refresh
@@ -454,9 +590,9 @@ export function NewsFeedClient({
             </div>
           </div>
 
-          {/* All active feeds strip */}
-          <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter by source feed">
-            <span className="mr-1 font-medium text-[#57534e]">Feeds:</span>
+          {/* All active wires strip */}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter by breaking wire">
+            <span className="mr-1 font-medium text-[#57534e]">Wires:</span>
             <button
               type="button"
               onClick={() => {
@@ -469,7 +605,7 @@ export function NewsFeedClient({
                   : 'border-[#e4dfd6] bg-white text-[#44403c] hover:border-[#1c1917]'
               }`}
             >
-              All feeds ({sources.length})
+              All wires ({sources.length})
             </button>
             {sources.map((s) => (
               <button
@@ -489,9 +625,31 @@ export function NewsFeedClient({
                 <span className="ml-1 font-mono text-[10px] uppercase opacity-75">
                   [{s.country}]
                 </span>
+                <span className="ml-1 font-mono text-[10px] tabular-nums opacity-70">
+                  ({s.articleCount})
+                </span>
               </button>
             ))}
           </div>
+
+          {latestFlash && (
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-[#e4dfd6] pt-3 text-xs">
+              <span className="font-semibold text-[#9a3412] whitespace-nowrap">Flash alert</span>
+              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+              <Link
+                href={`/article/${latestFlash.id}`}
+                className="font-serif text-sm font-medium text-[#1c1917] transition-colors hover:text-[#1e3a8a]"
+              >
+                {latestFlash.title}
+              </Link>
+              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+              <span className="font-mono text-[11px] uppercase text-[#57534e]">{latestFlash.country}</span>
+              <span aria-hidden="true" className="text-[#a8a29e]">·</span>
+              <span className="font-mono text-[11px] tabular-nums text-[#78716c]">
+                {formatRelativeTime(latestFlash.publishedAt, nowMs || Date.parse(latestFlash.publishedAt))}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Progressive Disclosure Level 2: Topic Filters */}
@@ -647,17 +805,27 @@ export function NewsFeedClient({
       {/* Empty state */}
       {!loading && page.items.length === 0 && (
         <div className="border border-[#e4dfd6] bg-[#f4f0e8]/50 px-6 py-14 text-center">
-          <h2 className="font-serif text-xl font-medium text-[#1c1917]">No matching dispatches</h2>
+          <h2 className="font-serif text-xl font-medium text-[#1c1917]">No matching breaking bulletins</h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-[#57534e]">
-            No active articles in the current 60-minute cache window match your selected filters.
+            No active breaking dispatches in the current 60-minute cache window match your selected filters.
           </p>
-          {hasFilters && (
+          {hasFilters ? (
             <button
               type="button"
               onClick={resetFilters}
               className="mt-5 border border-[#1c1917] bg-[#1c1917] px-4 py-2 text-xs font-medium text-[#fbf9f5]"
             >
               Reset filters
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void triggerLiveSync({ silent: false })}
+              className="mt-5 inline-flex items-center gap-1.5 border border-[#1c1917] bg-[#1c1917] px-4 py-2 text-xs font-medium text-[#fbf9f5] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Syncing wires...' : 'Sync live wires'}
             </button>
           )}
         </div>
@@ -666,7 +834,7 @@ export function NewsFeedClient({
       {/* Tier 1 (Lead Story) + Tier 2 (Secondary Features) */}
       {leadStory && (
         <motion.section
-          initial={{ opacity: 0, y: 10 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           aria-label="Lead and featured coverage"
@@ -685,13 +853,27 @@ export function NewsFeedClient({
             </Link>
 
             <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534e]">
+              {leadUrgency !== 'standard' && (
+                <>
+                  <span
+                    className={`font-semibold ${
+                      leadUrgency === 'flash' ? 'text-[#9a3412]' : 'text-[#1e3a8a]'
+                    }`}
+                  >
+                    {formatBreakingUrgencyLabel(leadUrgency)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
               <span className="font-medium capitalize text-[#1e3a8a]">{leadStory.category}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono uppercase text-[#1c1917]">{leadStory.country}</span>
               <span aria-hidden="true">·</span>
               <span>{leadStory.sourceName}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatRelativeTime(leadStory.publishedAt)}</span>
+              <span className="font-mono tabular-nums">
+                {formatRelativeTime(leadStory.publishedAt, nowMs || Date.parse(leadStory.publishedAt))}
+              </span>
               {leadStory.isStale && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -728,17 +910,31 @@ export function NewsFeedClient({
 
           {/* Secondary Features */}
           <div className="flex flex-col divide-y divide-[#e4dfd6] lg:col-span-5">
-            {secondaryStories.map((story) => (
+            {secondaryStories.map((story) => {
+              const urgency = classifyBreakingUrgency(story, activeNowMs);
+              return (
               <article key={story.id} className="group py-5 first:pt-0 last:pb-0">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-start">
                   <div className="sm:col-span-8">
                     <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#57534e]">
+                      {urgency !== 'standard' && (
+                        <>
+                          <span
+                            className={`font-semibold ${
+                              urgency === 'flash' ? 'text-[#9a3412]' : 'text-[#1e3a8a]'
+                            }`}
+                          >
+                            {formatBreakingUrgencyLabel(urgency)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
                       <span className="font-medium capitalize text-[#1e3a8a]">{story.category}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono uppercase text-[#1c1917]">{story.country}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">
-                        {formatRelativeTime(story.publishedAt)}
+                        {formatRelativeTime(story.publishedAt, nowMs || Date.parse(story.publishedAt))}
                       </span>
                     </div>
                     <h3 className="mt-1.5 font-serif text-lg font-medium leading-snug text-[#1c1917] text-balance">
@@ -768,36 +964,54 @@ export function NewsFeedClient({
                   </Link>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </motion.section>
       )}
 
-      {/* Tier 3: Latest Wire Rows with Progressive Disclosure */}
+      {/* Tier 3: Latest Breaking Rows with Progressive Disclosure */}
       {archiveStories.length > 0 && (
-        <section aria-label="Latest wire dispatches">
+        <section aria-label={isFirstPage ? 'Latest breaking bulletins' : `Breaking bulletins page ${pageNumber}`}>
           <div className="mb-5 flex items-baseline justify-between border-b border-[#1c1917]/20 pb-2.5">
-            <h2 className="font-serif text-xl font-medium text-[#1c1917]">Latest Wire Across Feeds</h2>
+            <h2 className="font-serif text-xl font-medium text-[#1c1917]">
+              {isFirstPage ? 'Latest Breaking Bulletins' : `Breaking Bulletins — Page ${pageNumber}`}
+            </h2>
             <span className="font-mono text-xs tabular-nums text-[#78716c]">
-              Showing {archiveStories.length} additional items
+              {isFirstPage
+                ? `${archiveStories.length} more on this page`
+                : `${archiveStories.length} bulletins on this page`}
             </span>
           </div>
 
           <ul className="divide-y divide-[#e4dfd6]">
             {archiveStories.map((story) => {
               const expanded = expandedIds.has(story.id);
+              const urgency = classifyBreakingUrgency(story, activeNowMs);
               return (
                 <li key={story.id} className="py-5">
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-start">
                     <div className="md:col-span-3 text-xs text-[#57534e]">
                       <p className="font-medium capitalize text-[#1e3a8a]">
+                        {urgency !== 'standard' && (
+                          <>
+                            <span
+                              className={`font-semibold normal-case ${
+                                urgency === 'flash' ? 'text-[#9a3412]' : 'text-[#1e3a8a]'
+                              }`}
+                            >
+                              {formatBreakingUrgencyLabel(urgency)}
+                            </span>
+                            <span aria-hidden="true" className="mx-1.5 text-[#a8a29e]">·</span>
+                          </>
+                        )}
                         {story.category}
                         <span aria-hidden="true" className="mx-1.5 text-[#a8a29e]">·</span>
                         <span className="font-mono uppercase text-[#1c1917]">{story.country}</span>
                       </p>
                       <p className="mt-0.5 text-[#78716c]">{story.sourceName}</p>
                       <p className="mt-0.5 font-mono tabular-nums text-[#78716c]">
-                        {formatRelativeTime(story.publishedAt)}
+                        {formatRelativeTime(story.publishedAt, nowMs || Date.parse(story.publishedAt))}
                       </p>
                     </div>
 
@@ -853,18 +1067,18 @@ export function NewsFeedClient({
         </section>
       )}
 
-      {page.nextCursor && (
-        <div className="flex justify-center pt-4">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void fetchFeed({ cursor: page.nextCursor, append: true })}
-            className="border border-[#1c1917] px-6 py-2.5 text-xs font-medium text-[#1c1917] transition-colors hover:bg-[#1c1917] hover:text-[#fbf9f5] disabled:opacity-50"
-          >
-            {loading ? 'Loading more...' : 'Load older cached dispatches'}
-          </button>
-        </div>
-      )}
+      <PaginationBar
+        pageNumber={pageNumber}
+        pageSize={HOME_FEED_LIMIT}
+        itemCount={page.items.length}
+        totalItems={page.totalMatched}
+        hasPrevious={pageNumber > 1}
+        hasNext={Boolean(page.nextCursor)}
+        loading={loading}
+        itemLabel="live bulletins"
+        onPrevious={() => void handlePreviousPage()}
+        onNext={() => void handleNextPage()}
+      />
     </div>
   );
 }

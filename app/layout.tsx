@@ -36,23 +36,23 @@ try {
 export const metadata: Metadata = {
   metadataBase: new URL(metadataBaseUrl),
   title: {
-    default: 'NEWSLEE — Real-Time Editorial Wire & News Facade',
+    default: 'NEWSLEE — Real-Time Breaking News Wire',
     template: '%s · NEWSLEE',
   },
   description:
-    'Live multi-source news aggregation with ephemeral 30-minute caching, hardened ingestion, public API, and signed webhook delivery.',
+    'Live multi-source breaking news aggregation with ephemeral 30-minute caching, hardened ingestion, public API, and signed webhook delivery.',
   openGraph: {
-    title: 'NEWSLEE — Real-Time Editorial Wire & News Facade',
+    title: 'NEWSLEE — Real-Time Breaking News Wire',
     description:
-      'Live multi-source news aggregation with ephemeral 30-minute caching, hardened ingestion, public API, and signed webhook delivery.',
+      'Live multi-source breaking news aggregation with ephemeral 30-minute caching, hardened ingestion, public API, and signed webhook delivery.',
     type: 'website',
     siteName: 'NEWSLEE',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'NEWSLEE — Real-Time Editorial Wire & News Facade',
+    title: 'NEWSLEE — Real-Time Breaking News Wire',
     description:
-      'Live multi-source news aggregation with ephemeral 30-minute caching, hardened ingestion, public API, and signed webhook delivery.',
+      'Live multi-source breaking news aggregation with ephemeral 30-minute caching, hardened ingestion, public API, and signed webhook delivery.',
   },
 };
 
@@ -60,6 +60,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
       className={`${fraunces.variable} ${publicSans.variable} ${ibmPlexMono.variable}`}
     >
       <body

@@ -2,6 +2,10 @@
  * Display formatting helpers for editorial timestamps, labels, and client CSRF token reads.
  */
 
+export function getRenderTimestampMs(): number {
+  return Date.now();
+}
+
 export function formatRelativeTime(isoString: string, nowMs = Date.now()): string {
   const ts = Date.parse(isoString);
   if (!Number.isFinite(ts)) return 'Just now';

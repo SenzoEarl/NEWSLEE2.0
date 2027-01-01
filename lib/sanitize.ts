@@ -49,11 +49,25 @@ export function stripHtmlToText(input: string, maxChars = 1000): string {
   const sanitized = sanitizeHtml(input);
   const withoutTags = sanitized.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const decoded = withoutTags
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&apos;|&#0*39;|&#x0*27;|&lsquo;|&rsquo;/gi, "'")
+    .replace(/&quot;|&ldquo;|&rdquo;/gi, '"')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&hellip;/gi, '…')
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number(dec);
+      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+    .replace(/\s+/g, ' ')
+    .trim();
   return decoded.slice(0, maxChars);
 }
 

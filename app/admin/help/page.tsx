@@ -163,9 +163,9 @@ export default function AdminHelpPage() {
               </div>
             </div>
             <div className="rounded border border-[#cbd5e1] bg-[#0f172a] p-4 text-[#f8fafc]">
-              <p className="mb-2 text-xs font-mono text-[#94a3b8]"># Example cURL Request to Public API (with Country Filter)</p>
+              <p className="mb-2 text-xs font-mono text-[#94a3b8]"># Example cURL Request to Public Breaking News API (with Country Filter)</p>
               <pre className="overflow-x-auto font-mono text-xs text-[#e2e8f0]">
-{`curl -X GET "https://newslee.example.com/api/v1/news?country=za&category=markets&limit=10" \\
+{`curl -X GET "https://newslee.example.com/api/v1/news?country=za&breaking=1&sort=breaking&limit=10" \\
   -H "Authorization: Bearer nsk_live_abc123..."`}
               </pre>
             </div>
@@ -197,9 +197,12 @@ export default function AdminHelpPage() {
               <h3 className="font-serif text-lg font-medium text-[#0f172a]">6. Real-Time SSE Stream &amp; Countries Directory</h3>
             </div>
             <p className="text-xs text-[#475569]">
-              The home edition continuously pulls fresh dispatches across all enabled feeds via coalesced 45-second background sync and pushes live updates over SSE. Query <code className="bg-[#f1f5f9] px-1">/api/v1/countries</code> for ISO country codes and live article counts.
+              The breaking news wire continuously pulls fresh dispatches across all enabled sources via coalesced 30-second background sync and pushes live updates over SSE. Query <code className="bg-[#f1f5f9] px-1">/api/v1/news?breaking=1&amp;sort=breaking</code> or <code className="bg-[#f1f5f9] px-1">/api/v1/countries</code> for ISO country codes and live counts.
             </p>
             <div className="space-y-2">
+              <code className="block bg-[#f8fafc] p-3 font-mono text-xs text-[#0f172a] border border-[#e2e8f0]">
+                GET /api/v1/news?breaking=1&amp;sort=breaking
+              </code>
               <code className="block bg-[#f8fafc] p-3 font-mono text-xs text-[#0f172a] border border-[#e2e8f0]">
                 GET /api/v1/news/stream?cursor=1
               </code>

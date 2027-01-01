@@ -27,10 +27,18 @@ import {
   safeExternalHref,
 } from './source-links';
 import { extractItemsFromJsonFeed } from './adapters/json';
+import { extractRssItemsFromXml } from './adapters/rss';
 import { buildProviderHeaders, syncAllEnabledSourcesIfNeeded } from './ingestion';
 import { listCountries, normalizeCountryCode } from './countries';
 import { encryptSecret, maskSecretHint } from './crypto';
 import { getConfig } from './config';
+import {
+  classifyBreakingUrgency,
+  compareBreakingPriority,
+  isBreakingArticle,
+  summarizeBreakingCounts,
+} from './breaking';
+import { stripHtmlToText } from './sanitize';
 
 test('URL normalization strips tracking parameters and deterministic IDs deduplicate', () => {
   const a = normalizeCanonicalUrl('https://Example.COM/story/?utm_source=x&fbclid=1&gclid=2#top');
@@ -61,6 +69,9 @@ test('Cursor encode/decode roundtrips cleanly and rejects malformed cursors', ()
   const encoded = encodeCursor(iso, id);
   const decoded = decodeCursor(encoded);
   assert.deepEqual(decoded, { publishedAt: iso, id });
+  const encodedBreaking = encodeCursor(iso, id, 1);
+  const decodedBreaking = decodeCursor(encodedBreaking);
+  assert.deepEqual(decodedBreaking, { publishedAt: iso, id, urgencyRank: 1 });
   assert.equal(decodeCursor('invalid!!!'), null);
 });
 
@@ -190,8 +201,30 @@ test('Webhook delivery records contain SHA-256 hash only and zero news payloads'
 
 test('Recommendations fall back deterministically and respect input articleIds', async () => {
   resetStoreForTests();
-  const page = queryNews({ limit: 4 });
-  const targetIds = page.items.slice(0, 2).map((a) => a.id);
+  const nowMs = Date.now();
+  const sampleA = normalizeFeedItem(
+    {
+      title: 'Central bank liquidity update',
+      url: 'https://example.org/rec-a',
+      summary: 'Markets digest reserve guidance.',
+      publishedAt: new Date(nowMs - 5 * 60_000).toISOString(),
+    },
+    { id: 'src_ft_wire', name: 'Wire', tier: 'tier1', category: 'markets', language: 'en' },
+    new Date(nowMs).toISOString()
+  );
+  const sampleB = normalizeFeedItem(
+    {
+      title: 'Sovereign bond auction summary',
+      url: 'https://example.org/rec-b',
+      summary: 'Primary dealers report firm demand.',
+      publishedAt: new Date(nowMs - 10 * 60_000).toISOString(),
+    },
+    { id: 'src_bbc_uk', name: 'BBC', tier: 'tier1', category: 'markets', language: 'en' },
+    new Date(nowMs).toISOString()
+  );
+  writeArticlesToCache([sampleA, sampleB], 'src_ft_wire', { nowMs });
+
+  const targetIds = [sampleA.id, sampleB.id];
   const res = await generateRecommendations({
     articleIds: targetIds,
     focusTopics: ['markets'],
@@ -384,15 +417,39 @@ test('Mediastack format extraction and access_key injection', () => {
 
 test('Country normalization, country query filtering, and live country counts work end-to-end', () => {
   resetStoreForTests();
+  const nowMs = Date.now();
+  const zaArticle = normalizeFeedItem(
+    {
+      title: 'Johannesburg power grid stabilization briefing',
+      url: 'https://example.org/za-grid-live',
+      summary: 'Utility updates regional reserve margins.',
+      publishedAt: new Date(nowMs - 3 * 60_000).toISOString(),
+    },
+    { id: 'src_dm_za', name: 'Daily Maverick ZA', tier: 'tier2', category: 'world', language: 'en', country: 'za' },
+    new Date(nowMs).toISOString()
+  );
+  const gbArticle = normalizeFeedItem(
+    {
+      title: 'London commuter rail timetable update',
+      url: 'https://example.org/gb-rail-live',
+      summary: 'Operator adjusts morning peak service.',
+      publishedAt: new Date(nowMs - 4 * 60_000).toISOString(),
+    },
+    { id: 'src_bbc_uk', name: 'BBC UK', tier: 'tier1', category: 'world', language: 'en', country: 'gb' },
+    new Date(nowMs).toISOString()
+  );
+  writeArticlesToCache([zaArticle], 'src_dm_za', { nowMs });
+  writeArticlesToCache([gbArticle], 'src_bbc_uk', { nowMs });
+
   assert.equal(normalizeCountryCode('uk'), 'gb');
   assert.equal(normalizeCountryCode('ZA'), 'za');
   assert.equal(normalizeCountryCode('South Africa'), 'za');
 
-  const zaPage = queryNews({ country: 'za', limit: 20 });
+  const zaPage = queryNews({ country: 'za', limit: 20 }, nowMs);
   assert.equal(zaPage.items.length >= 1, true);
   assert.equal(zaPage.items.every((a) => a.country === 'za'), true);
 
-  const ukAliasPage = queryNews({ country: 'uk', limit: 20 });
+  const ukAliasPage = queryNews({ country: 'uk', limit: 20 }, nowMs);
   assert.equal(ukAliasPage.items.length >= 1, true);
   assert.equal(ukAliasPage.items.every((a) => a.country === 'gb'), true);
 
@@ -438,4 +495,184 @@ test('writeArticlesToCache emits SSE batch only for net-new articles and sync co
   assert.equal(skipped.skipped, true);
 });
 
+test('Breaking news urgency classification, priority sort, breaking query filter, and entity decoding work', () => {
+  resetStoreForTests();
+  const nowMs = Date.now();
+  const flashArticle = normalizeFeedItem(
+    {
+      title: 'UN&#039;s urgent ceasefire &amp; &ldquo;emergency&rdquo; bulletin',
+      url: 'https://example.org/breaking-flash',
+      summary: 'Urgent developing announcement.',
+      publishedAt: new Date(nowMs - 4 * 60_000).toISOString(),
+    },
+    { id: 'src_ft_wire', name: 'Wire', tier: 'tier1', category: 'breaking', language: 'en', country: 'global' },
+    new Date(nowMs).toISOString()
+  );
 
+  assert.equal(flashArticle.title, 'UN\'s urgent ceasefire & "emergency" bulletin');
+  assert.equal(classifyBreakingUrgency(flashArticle, nowMs), 'flash');
+  assert.equal(isBreakingArticle(flashArticle, nowMs), true);
+
+  const olderStandard = {
+    ...flashArticle,
+    id: 'a'.repeat(64),
+    title: 'Quarterly agricultural harvest report',
+    summary: 'Routine production estimates.',
+    category: 'markets',
+    tags: ['agriculture'],
+    publishedAt: new Date(nowMs - 45 * 60_000).toISOString(),
+  };
+
+  assert.equal(classifyBreakingUrgency(olderStandard, nowMs), 'standard');
+  assert.equal(isBreakingArticle(olderStandard, nowMs), false);
+  assert.equal(compareBreakingPriority(flashArticle, olderStandard, nowMs) < 0, true);
+
+  const summary = summarizeBreakingCounts([flashArticle, olderStandard], nowMs);
+  assert.equal(summary.flashCount, 1);
+  assert.equal(summary.totalBreaking, 1);
+
+  writeArticlesToCache([flashArticle, olderStandard], 'src_ft_wire', { nowMs });
+  const breakingOnlyPage = queryNews({ breaking: '1', sort: 'breaking', limit: 30 }, nowMs);
+  assert.equal(breakingOnlyPage.items.length >= 1, true);
+  assert.equal(breakingOnlyPage.items.every((a) => isBreakingArticle(a, nowMs)), true);
+  assert.equal(breakingOnlyPage.items.some((a) => a.id === olderStandard.id), false);
+
+  assert.equal(stripHtmlToText('Steinmeier: &#039;stronger&#x27; &ndash; test'), "Steinmeier: 'stronger' – test");
+});
+
+test('Store starts completely empty with zero dummy articles and pending source counts', () => {
+  resetStoreForTests();
+  const store = getStore();
+  assert.equal(store.newsArticles.size, 0);
+  assert.equal(store.newsIndex.length, 0);
+  assert.equal(store.feedSeq, 0);
+
+  const initialSources = Array.from(store.sources.values());
+  assert.equal(initialSources.length, 8);
+  assert.equal(initialSources.every((s) => s.articleCount === 0), true);
+  assert.equal(initialSources.every((s) => s.lastStatus === 'pending'), true);
+  assert.equal(initialSources.every((s) => s.lastFetchAt === null), true);
+
+  const emptyPage = queryNews({ limit: 20, sort: 'breaking' });
+  assert.equal(emptyPage.items.length, 0);
+  assert.equal(emptyPage.totalCached, 0);
+  assert.equal(emptyPage.totalMatched, 0);
+  assert.equal(emptyPage.nextCursor, null);
+});
+
+test('Breaking-sort cursor pagination walks every article across pages with zero drops or duplicates', () => {
+  resetStoreForTests();
+  const nowMs = Date.now();
+  const batch = [
+    normalizeFeedItem(
+      {
+        title: 'Urgent central bank emergency rate decision',
+        url: 'https://example.org/p-flash-1',
+        summary: 'Flash alert summary.',
+        publishedAt: new Date(nowMs - 40 * 60_000).toISOString(),
+      },
+      { id: 'src_ft_wire', name: 'BBC World', tier: 'tier1', category: 'breaking', language: 'en' },
+      new Date(nowMs).toISOString()
+    ),
+    normalizeFeedItem(
+      {
+        title: 'Developing regional summit statement released',
+        url: 'https://example.org/p-dev-1',
+        summary: 'Developing update summary.',
+        publishedAt: new Date(nowMs - 20 * 60_000).toISOString(),
+      },
+      { id: 'src_bbc_uk', name: 'BBC UK', tier: 'tier1', category: 'world', language: 'en' },
+      new Date(nowMs).toISOString()
+    ),
+    normalizeFeedItem(
+      {
+        title: 'Port container volumes hold steady in Q4',
+        url: 'https://example.org/p-std-1',
+        summary: 'Standard report.',
+        publishedAt: new Date(nowMs - 2 * 60_000).toISOString(),
+      },
+      { id: 'src_npr_us', name: 'NPR', tier: 'tier1', category: 'markets', language: 'en' },
+      new Date(nowMs).toISOString()
+    ),
+    normalizeFeedItem(
+      {
+        title: 'Parliament schedules transport subcommittee hearing',
+        url: 'https://example.org/p-std-2',
+        summary: 'Routine legislative notice.',
+        publishedAt: new Date(nowMs - 10 * 60_000).toISOString(),
+      },
+      { id: 'src_dw_de', name: 'DW', tier: 'tier1', category: 'policy', language: 'en' },
+      new Date(nowMs).toISOString()
+    ),
+    normalizeFeedItem(
+      {
+        title: 'Regional energy regulator publishes draft tariff',
+        url: 'https://example.org/p-std-3',
+        summary: 'Consultation period opens.',
+        publishedAt: new Date(nowMs - 50 * 60_000).toISOString(),
+      },
+      { id: 'src_abc_au', name: 'ABC AU', tier: 'tier1', category: 'energy', language: 'en' },
+      new Date(nowMs).toISOString()
+    ),
+  ];
+
+  writeArticlesToCache(batch, 'src_ft_wire', { nowMs });
+
+  const collectedIds: string[] = [];
+  let cursor: string | undefined;
+  let pages = 0;
+
+  do {
+    const page = queryNews({ limit: 2, sort: 'breaking', cursor }, nowMs);
+    assert.equal(page.totalMatched, 5);
+    collectedIds.push(...page.items.map((a) => a.id));
+    cursor = page.nextCursor ?? undefined;
+    pages += 1;
+  } while (cursor && pages < 10);
+
+  assert.equal(pages, 3);
+  assert.equal(collectedIds.length, 5);
+  assert.equal(new Set(collectedIds).size, 5);
+});
+
+test('RSS media extractor handles media:group arrays, media:thumbnail, enclosures, and decodes &amp;', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+      <title>Test Wire</title>
+      <item>
+        <title>Group Media Story</title>
+        <link>https://www.abc.net.au/news/story-1</link>
+        <description>Testing media group extraction.</description>
+        <pubDate>Thu, 01 Jan 2027 10:00:00 GMT</pubDate>
+        <media:group>
+          <media:content url="https://live-production.wcms.abc-cdn.net.au/small.jpg?impolicy=wcms&amp;width=300" width="300" height="300" medium="image" />
+          <media:content url="https://live-production.wcms.abc-cdn.net.au/hero.jpg?impolicy=wcms&amp;width=862" width="862" height="485" medium="image" />
+        </media:group>
+      </item>
+      <item>
+        <title>Thumbnail Story</title>
+        <link>https://www.bbc.co.uk/news/story-2</link>
+        <description>Testing media thumbnail.</description>
+        <pubDate>Thu, 01 Jan 2027 09:50:00 GMT</pubDate>
+        <media:thumbnail url="https://ichef.bbci.co.uk/news/640/cpsprodpb/test.jpg" width="640" height="360" />
+      </item>
+      <item>
+        <title>Enclosure Story</title>
+        <link>https://www.france24.com/en/story-3</link>
+        <description>Testing image enclosure.</description>
+        <pubDate>Thu, 01 Jan 2027 09:40:00 GMT</pubDate>
+        <enclosure url="https://s.france24.com/media/display/test.jpg" type="image/jpeg" length="12345" />
+      </item>
+    </channel>
+  </rss>`;
+
+  const items = extractRssItemsFromXml(xml);
+  assert.equal(items.length, 3);
+  assert.equal(
+    items[0]?.imageUrl,
+    'https://live-production.wcms.abc-cdn.net.au/hero.jpg?impolicy=wcms&width=862'
+  );
+  assert.equal(items[1]?.imageUrl, 'https://ichef.bbci.co.uk/news/640/cpsprodpb/test.jpg');
+  assert.equal(items[2]?.imageUrl, 'https://s.france24.com/media/display/test.jpg');
+});

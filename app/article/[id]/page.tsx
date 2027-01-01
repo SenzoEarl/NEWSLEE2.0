@@ -6,8 +6,9 @@ import { ArticleImage } from '@/components/ArticleImage';
 import { ArticleSourceActions } from '@/components/ArticleSourceActions';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
+import { classifyBreakingUrgency, formatBreakingUrgencyLabel } from '@/lib/breaking';
 import { getCountryName } from '@/lib/countries';
-import { formatRelativeTime, formatTierLabel, formatUtcDate } from '@/lib/format';
+import { formatRelativeTime, formatTierLabel, formatUtcDate, getRenderTimestampMs } from '@/lib/format';
 import { getNewsById, getPublicSourceById, queryNews } from '@/lib/news';
 import { sanitizeHtml } from '@/lib/sanitize';
 
@@ -45,8 +46,10 @@ export default async function ArticlePage(context: {
 
   const source = getPublicSourceById(article.sourceId);
   const sourceType = source?.type ?? 'rss';
+  const renderedAtMs = getRenderTimestampMs();
+  const urgency = classifyBreakingUrgency(article, renderedAtMs);
 
-  const related = queryNews({ category: article.category, limit: 4 }).items.filter(
+  const related = queryNews({ category: article.category, limit: 4, sort: 'breaking' }, renderedAtMs).items.filter(
     (a) => a.id !== article.id
   );
   const safeContentHtml = sanitizeHtml(article.contentHtml);
@@ -84,13 +87,25 @@ export default async function ArticlePage(context: {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57534e] hover:text-[#1c1917]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Live Edition
+            Back to Breaking News
           </Link>
         </div>
 
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
           <article className="lg:col-span-8">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534e]">
+              {urgency !== 'standard' && (
+                <>
+                  <span
+                    className={`font-semibold ${
+                      urgency === 'flash' ? 'text-[#9a3412]' : 'text-[#1e3a8a]'
+                    }`}
+                  >
+                    {formatBreakingUrgencyLabel(urgency)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
               <span className="font-medium capitalize text-[#1e3a8a]">{article.category}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono uppercase text-[#1c1917]">{article.country}</span>
@@ -99,7 +114,7 @@ export default async function ArticlePage(context: {
                 {article.sourceName}
               </Link>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatRelativeTime(article.publishedAt)}</span>
+              <span className="font-mono tabular-nums">{formatRelativeTime(article.publishedAt, renderedAtMs)}</span>
               {article.isStale && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -215,7 +230,7 @@ export default async function ArticlePage(context: {
                         {item.title}
                       </Link>
                       <p className="mt-1 text-xs text-[#78716c]">
-                        {item.sourceName} · {formatRelativeTime(item.publishedAt)}
+                        {item.sourceName} · {formatRelativeTime(item.publishedAt, renderedAtMs)}
                       </p>
                     </li>
                   ))}

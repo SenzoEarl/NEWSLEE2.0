@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Code2, Copy, Rss, Server } from 'lucide-react';
 import { formatRelativeTime, formatTierLabel, formatUtcDate } from '@/lib/format';
@@ -10,21 +10,48 @@ import {
   buildRssPreviewXml,
   getSourceTypeBehavior,
 } from '@/lib/source-links';
+import { PaginationBar } from './PaginationBar';
+
+const SOURCE_PAGE_SIZE = 12;
 
 interface SourceDetailClientProps {
   source: PublicSource;
   articles: Article[];
   initialView?: 'dispatches' | 'inspect';
+  renderedAtMs?: number;
 }
 
 export function SourceDetailClient({
   source,
   articles,
   initialView = 'dispatches',
+  renderedAtMs,
 }: SourceDetailClientProps) {
   const behavior = getSourceTypeBehavior(source.type);
   const [view, setView] = useState<'dispatches' | 'inspect'>(initialView);
+  const [pageNumber, setPageNumber] = useState(1);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => renderedAtMs ?? 0);
+
+  const totalPages = Math.max(1, Math.ceil(articles.length / SOURCE_PAGE_SIZE));
+  const safePageNumber = Math.min(pageNumber, totalPages);
+  const visibleArticles = articles.slice(
+    (safePageNumber - 1) * SOURCE_PAGE_SIZE,
+    safePageNumber * SOURCE_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    const initialTick = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => {
+      window.clearTimeout(initialTick);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const apiPullPath = `/api/v1/news?source=${encodeURIComponent(source.id)}`;
   const ssePath = '/api/v1/news/stream';
@@ -95,7 +122,9 @@ export function SourceDetailClient({
           <div>
             <dt className="text-[#78716c]">Last sync</dt>
             <dd className="mt-0.5 font-mono tabular-nums text-[#1c1917]">
-              {source.lastFetchAt ? formatRelativeTime(source.lastFetchAt) : '—'}
+              {source.lastFetchAt
+                ? formatRelativeTime(source.lastFetchAt, nowMs || Date.parse(source.lastFetchAt))
+                : '—'}
             </dd>
           </div>
           <div>
@@ -155,55 +184,69 @@ export function SourceDetailClient({
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-[#e4dfd6] border border-[#e4dfd6] bg-white">
-            {articles.map((article) => (
-              <li key={article.id} className="p-5 sm:p-6 transition-colors hover:bg-[#fbf9f5]">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534e]">
-                  <span className="font-mono tabular-nums">
-                    {formatUtcDate(article.publishedAt)}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{article.author ?? 'Editorial Desk'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{article.readingTimeMinutes} min read</span>
-                  {article.isStale && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-medium text-[#9a3412]">Stale copy</span>
-                    </>
-                  )}
-                </div>
-
-                <h2 className="mt-2 font-serif text-xl font-medium leading-snug text-[#1c1917]">
-                  <Link href={`/article/${article.id}`} className="hover:text-[#1e3a8a]">
-                    {article.title}
-                  </Link>
-                </h2>
-
-                <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-[#44403c]">
-                  {article.summary}
-                </p>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#78716c]">
-                    {article.tags.map((tag) => (
-                      <span key={tag} className="font-mono">
-                        #{tag}
-                      </span>
-                    ))}
+          <div className="space-y-6">
+            <ul className="divide-y divide-[#e4dfd6] border border-[#e4dfd6] bg-white">
+              {visibleArticles.map((article) => (
+                <li key={article.id} className="p-5 sm:p-6 transition-colors hover:bg-[#fbf9f5]">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534e]">
+                    <span className="font-mono tabular-nums">
+                      {formatUtcDate(article.publishedAt)}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{article.author ?? 'Editorial Desk'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{article.readingTimeMinutes} min read</span>
+                    {article.isStale && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-medium text-[#9a3412]">Stale copy</span>
+                      </>
+                    )}
                   </div>
 
-                  <Link
-                    href={`/article/${article.id}`}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1c1917] hover:text-[#1e3a8a] whitespace-nowrap"
-                  >
-                    Read dispatch
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
+                  <h2 className="mt-2 font-serif text-xl font-medium leading-snug text-[#1c1917]">
+                    <Link href={`/article/${article.id}`} className="hover:text-[#1e3a8a]">
+                      {article.title}
+                    </Link>
+                  </h2>
+
+                  <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-[#44403c]">
+                    {article.summary}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#78716c]">
+                      {article.tags.map((tag) => (
+                        <span key={tag} className="font-mono">
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+
+                    <Link
+                      href={`/article/${article.id}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1c1917] hover:text-[#1e3a8a] whitespace-nowrap"
+                    >
+                      Read dispatch
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <PaginationBar
+              pageNumber={safePageNumber}
+              pageSize={SOURCE_PAGE_SIZE}
+              itemCount={visibleArticles.length}
+              totalItems={articles.length}
+              hasPrevious={safePageNumber > 1}
+              hasNext={safePageNumber < totalPages}
+              itemLabel="dispatches"
+              onPrevious={() => setPageNumber((prev) => Math.max(1, prev - 1))}
+              onNext={() => setPageNumber((prev) => Math.min(totalPages, prev + 1))}
+            />
+          </div>
         )
       ) : source.type === 'provider' ? (
         <section className="space-y-6 border border-[#e4dfd6] bg-white p-6">

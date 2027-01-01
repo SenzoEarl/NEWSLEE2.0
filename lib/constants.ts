@@ -69,6 +69,7 @@ export const TRACKING_QUERY_PARAMS = new Set([
 ]);
 
 export const TOPICS = [
+  { slug: 'breaking', label: 'Breaking', description: 'Flash alerts, urgent bulletins, and developing breaking news.' },
   { slug: 'markets', label: 'Markets', description: 'Central banks, sovereign debt, equities, and trade flows.' },
   { slug: 'law', label: 'Law', description: 'High-court rulings, regulatory enforcement, and legislative filings.' },
   { slug: 'technology', label: 'Technology', description: 'Semiconductors, infrastructure, cybersecurity, and compute policy.' },
@@ -110,10 +111,12 @@ export const COUNTRIES: readonly CountryMeta[] = [
 ] as const;
 
 export const COUNTRY_CODES = COUNTRIES.map((c) => c.code);
-export const LIVE_SYNC_INTERVAL_MS = 45_000;
+export const BREAKING_FLASH_MINUTES = 15;
+export const BREAKING_DEVELOPING_MINUTES = 30;
+export const LIVE_SYNC_INTERVAL_MS = 30_000;
 export const COUNTRY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-export const MAX_ITEMS_PER_SOURCE_SYNC = 12;
-export const SYNC_CONCURRENCY = 4;
+export const MAX_ITEMS_PER_SOURCE_SYNC = 30;
+export const SYNC_CONCURRENCY = 8;
 
 export const API_SCOPES = ['news:read', 'sources:read', 'ai:recommend'] as const;
 export const SOURCE_TYPES = ['rss', 'json', 'provider'] as const;

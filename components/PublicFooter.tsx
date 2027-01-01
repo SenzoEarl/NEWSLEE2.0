@@ -11,14 +11,14 @@ export function PublicFooter() {
         <div className="space-y-1.5">
           <p className="font-serif text-lg font-semibold text-[#1c1917]">NEWSLEE</p>
           <p className="max-w-md text-xs leading-relaxed text-[#57534e]">
-            Ephemeral real-time news aggregation. Articles remain in cache for 30 minutes fresh and
-            30 minutes stale-while-revalidate, with zero persistent article storage.
+            Ephemeral real-time breaking news wire. Bulletins remain in cache for 30 minutes fresh
+            and 30 minutes stale-while-revalidate, with zero persistent article storage.
           </p>
         </div>
 
         <nav aria-label="Footer links" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#57534e]">
           <Link href="/" className="hover:text-[#1c1917] whitespace-nowrap">
-            Front Page
+            Breaking News
           </Link>
           <Link href="/search" className="hover:text-[#1c1917] whitespace-nowrap">
             Search

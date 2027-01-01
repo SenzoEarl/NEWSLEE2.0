@@ -34,8 +34,7 @@ export function normalizeCanonicalUrl(rawUrl: string): string {
 
 export function sanitizeImageUrl(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
-  const trimmed = rawUrl.trim();
-  if (trimmed.startsWith('/images/')) return trimmed;
+  const trimmed = rawUrl.trim().replaceAll('&amp;', '&');
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:') {
@@ -100,12 +99,25 @@ export function normalizeFeedItem(
   };
 }
 
-export function encodeCursor(publishedAtIso: string, articleId: string): string {
-  const payload = JSON.stringify({ p: publishedAtIso, i: articleId });
+export interface DecodedCursor {
+  publishedAt: string;
+  id: string;
+  urgencyRank?: 0 | 1 | 2;
+}
+
+export function encodeCursor(
+  publishedAtIso: string,
+  articleId: string,
+  urgencyRank?: 0 | 1 | 2
+): string {
+  const payload =
+    urgencyRank === undefined
+      ? JSON.stringify({ p: publishedAtIso, i: articleId })
+      : JSON.stringify({ p: publishedAtIso, i: articleId, u: urgencyRank });
   return Buffer.from(payload, 'utf8').toString('base64url');
 }
 
-export function decodeCursor(cursor: string): { publishedAt: string; id: string } | null {
+export function decodeCursor(cursor: string): DecodedCursor | null {
   try {
     const raw = Buffer.from(cursor, 'base64url').toString('utf8');
     const parsed: unknown = JSON.parse(raw);
@@ -120,6 +132,10 @@ export function decodeCursor(cursor: string): { publishedAt: string; id: string 
       const p = (parsed as { p: string }).p;
       const i = (parsed as { i: string }).i;
       if (Number.isFinite(Date.parse(p)) && /^[a-f0-9]{64}$/.test(i)) {
+        const u = (parsed as { u?: unknown }).u;
+        if (u === 0 || u === 1 || u === 2) {
+          return { publishedAt: p, id: i, urgencyRank: u };
+        }
         return { publishedAt: p, id: i };
       }
     }

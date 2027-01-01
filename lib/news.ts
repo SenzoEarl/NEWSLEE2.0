@@ -5,6 +5,12 @@
  */
 
 import {
+  classifyBreakingUrgency,
+  compareBreakingPriority,
+  getUrgencyRank,
+  isBreakingArticle,
+} from './breaking';
+import {
   CACHE_FRESH_SECONDS,
   CACHE_TOTAL_TTL_SECONDS,
   DEFAULT_NEWS_LIMIT,
@@ -40,6 +46,9 @@ export function queryNews(input: Partial<NewsQuery>, nowMs = Date.now()): NewsPa
     const country = rawCountry === 'uk' ? 'gb' : rawCountry;
     filtered = filtered.filter((a) => a.country.toLowerCase() === country);
   }
+  if (input.breaking === '1' || input.breaking === 'true') {
+    filtered = filtered.filter((a) => isBreakingArticle(a, nowMs));
+  }
   if (input.since) {
     const sinceMs = Date.parse(input.since);
     if (Number.isFinite(sinceMs)) {
@@ -58,33 +67,60 @@ export function queryNews(input: Partial<NewsQuery>, nowMs = Date.now()): NewsPa
     );
   }
 
-  filtered.sort((a, b) => {
-    const diff = Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
-    return diff !== 0 ? diff : b.id.localeCompare(a.id);
-  });
+  const isBreakingSort = input.sort === 'breaking';
+  if (isBreakingSort) {
+    filtered.sort((a, b) => compareBreakingPriority(a, b, nowMs));
+  } else {
+    filtered.sort((a, b) => {
+      const diff = Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+      return diff !== 0 ? diff : b.id.localeCompare(a.id);
+    });
+  }
+
+  const totalMatched = filtered.length;
 
   if (input.cursor) {
     const decoded = decodeCursor(input.cursor);
     if (decoded) {
       const cursorMs = Date.parse(decoded.publishedAt);
-      filtered = filtered.filter((a) => {
-        const ms = Date.parse(a.publishedAt);
-        if (ms < cursorMs) return true;
-        if (ms === cursorMs && a.id < decoded.id) return true;
-        return false;
-      });
+      if (isBreakingSort && decoded.urgencyRank !== undefined) {
+        filtered = filtered.filter((a) => {
+          const rank = getUrgencyRank(classifyBreakingUrgency(a, nowMs));
+          if (rank < decoded.urgencyRank!) return true;
+          if (rank > decoded.urgencyRank!) return false;
+          const ms = Date.parse(a.publishedAt);
+          if (ms < cursorMs) return true;
+          if (ms === cursorMs && a.id < decoded.id) return true;
+          return false;
+        });
+      } else {
+        filtered = filtered.filter((a) => {
+          const ms = Date.parse(a.publishedAt);
+          if (ms < cursorMs) return true;
+          if (ms === cursorMs && a.id < decoded.id) return true;
+          return false;
+        });
+      }
     }
   }
 
   const pageItems = filtered.slice(0, limit);
   const hasMore = filtered.length > limit;
   const last = pageItems[pageItems.length - 1];
-  const nextCursor = hasMore && last ? encodeCursor(last.publishedAt, last.id) : null;
+  const nextCursor =
+    hasMore && last
+      ? encodeCursor(
+          last.publishedAt,
+          last.id,
+          isBreakingSort ? getUrgencyRank(classifyBreakingUrgency(last, nowMs)) : undefined
+        )
+      : null;
 
   return {
     items: pageItems,
     nextCursor,
     totalCached: all.length,
+    totalMatched,
     isStale: pageItems.some((a) => a.isStale),
     cacheFreshSeconds: CACHE_FRESH_SECONDS,
     cacheTtlSeconds: CACHE_TOTAL_TTL_SECONDS,
@@ -98,12 +134,16 @@ export function getNewsById(id: string): Article | null {
 }
 
 export function computeNewsEtag(page: NewsPage): string {
-  const sig = `${page.feedSeq}:${page.items.map((i) => i.id).join(',')}:${page.isStale}`;
+  const sig = `${page.feedSeq}:${page.totalMatched}:${page.items.map((i) => i.id).join(',')}:${page.isStale}`;
   return `"${sha256Hex(sig).slice(0, 20)}"`;
 }
 
-export function listPublicSources(): PublicSource[] {
+export function listPublicSources(nowMs = Date.now()): PublicSource[] {
   const store = getStore();
+  const counts = new Map<string, number>();
+  for (const article of readCachedArticles(nowMs)) {
+    counts.set(article.sourceId, (counts.get(article.sourceId) ?? 0) + 1);
+  }
   return Array.from(store.sources.values())
     .map((s) => ({
       id: s.id,
@@ -116,15 +156,16 @@ export function listPublicSources(): PublicSource[] {
       enabled: s.enabled,
       lastFetchAt: s.lastFetchAt,
       lastStatus: s.lastStatus,
-      articleCount: s.articleCount,
+      articleCount: counts.get(s.id) ?? 0,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function getPublicSourceById(id: string): PublicSource | null {
+export function getPublicSourceById(id: string, nowMs = Date.now()): PublicSource | null {
   if (!id || id.length > 64) return null;
   const s = getStore().sources.get(id);
   if (!s) return null;
+  const liveCount = readCachedArticles(nowMs).filter((a) => a.sourceId === s.id).length;
   return {
     id: s.id,
     name: s.name,
@@ -136,6 +177,6 @@ export function getPublicSourceById(id: string): PublicSource | null {
     enabled: s.enabled,
     lastFetchAt: s.lastFetchAt,
     lastStatus: s.lastStatus,
-    articleCount: s.articleCount,
+    articleCount: liveCount,
   };
 }

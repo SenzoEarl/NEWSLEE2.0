@@ -22,7 +22,7 @@ import type {
   RecommendationResponse,
   SourceRecord,
 } from './schemas';
-import { buildInitialCachedArticles, buildInitialSources } from './seed-data';
+import { buildInitialSources } from './seed-data';
 import { getConfig } from './config';
 import { encryptSecret, maskSecretHint } from './crypto';
 
@@ -176,29 +176,6 @@ function createInitialState(): StoreState {
 
   const newsArticles = new Map<string, CachedArticleEntry>();
   const newsIndex: Array<{ id: string; publishedAtMs: number; sourceId: string }> = [];
-  const seeded = buildInitialCachedArticles(nowMs);
-  for (const article of seeded) {
-    newsArticles.set(article.id, {
-      article,
-      storedAtMs: nowMs,
-      freshUntilMs: nowMs + CACHE_FRESH_SECONDS * 1000,
-      expiresAtMs: nowMs + CACHE_TOTAL_TTL_SECONDS * 1000,
-    });
-    newsIndex.push({
-      id: article.id,
-      publishedAtMs: Date.parse(article.publishedAt),
-      sourceId: article.sourceId,
-    });
-  }
-  newsIndex.sort((a, b) => b.publishedAtMs - a.publishedAtMs);
-
-  const initialBatch: FeedBatchEvent = {
-    seq: 1,
-    emittedAt: nowIso,
-    sourceId: 'bootstrap-feed',
-    articleIds: seeded.map((a) => a.id),
-    count: seeded.length,
-  };
 
   const providerKeys = new Map<string, ProviderKeyRow>();
   const cfg = getConfig();
@@ -258,8 +235,8 @@ function createInitialState(): StoreState {
     mfaChallenges: new Map(),
     newsArticles,
     newsIndex,
-    feedSeq: 1,
-    sseReplayBuffer: [initialBatch],
+    feedSeq: 0,
+    sseReplayBuffer: [],
     rateLimits: new Map(),
     recommendationCache: new Map(),
     countriesDirectoryCache: null,

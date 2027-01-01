@@ -37,6 +37,52 @@ function extractAtomLink(linkNode: unknown): string {
   return '';
 }
 
+function decodeAttrUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replaceAll('&amp;', '&');
+  return trimmed || null;
+}
+
+function pickBestMediaUrl(node: unknown): string | null {
+  const candidates = asArray(node);
+  let bestUrl: string | null = null;
+  let bestScore = -1;
+
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const rec = candidate as Record<string, unknown>;
+    const url = decodeAttrUrl(rec['@_url']);
+    if (!url) continue;
+    const medium = typeof rec['@_medium'] === 'string' ? rec['@_medium'].toLowerCase() : '';
+    const mime = typeof rec['@_type'] === 'string' ? rec['@_type'].toLowerCase() : '';
+    if (medium === 'video' || medium === 'audio') continue;
+    if (mime && !mime.startsWith('image/')) continue;
+
+    const width = Number(rec['@_width'] ?? 0);
+    const height = Number(rec['@_height'] ?? 0);
+    const isLandscape = width > 0 && height > 0 && width >= height;
+    const score = (Number.isFinite(width) ? width : 0) + (isLandscape ? 1000 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestUrl = url;
+    }
+  }
+
+  return bestUrl;
+}
+
+function extractRssImageUrl(raw: Record<string, unknown>): string | null {
+  const group = raw['media:group'] as Record<string, unknown> | undefined;
+  return (
+    pickBestMediaUrl(raw['media:content']) ??
+    pickBestMediaUrl(group?.['media:content']) ??
+    pickBestMediaUrl(raw['media:thumbnail']) ??
+    pickBestMediaUrl(group?.['media:thumbnail']) ??
+    pickBestMediaUrl(raw.enclosure) ??
+    null
+  );
+}
+
 export function extractRssItemsFromXml(xml: string): RawFeedItem[] {
   const doc = parseSafeXml(xml);
   const items: RawFeedItem[] = [];
@@ -49,19 +95,12 @@ export function extractRssItemsFromXml(xml: string): RawFeedItem[] {
       const url = extractText(raw.link) || extractText(raw.guid);
       const title = extractText(raw.title);
       if (!url || !title) continue;
-      const enclosure = raw.enclosure as Record<string, unknown> | undefined;
-      const media = raw['media:content'] as Record<string, unknown> | undefined;
       items.push({
         title,
         url,
         summary: extractText(raw.description),
         contentHtml: extractText(raw['content:encoded']) || extractText(raw.description),
-        imageUrl:
-          typeof media?.['@_url'] === 'string'
-            ? media['@_url']
-            : typeof enclosure?.['@_url'] === 'string'
-              ? enclosure['@_url']
-              : null,
+        imageUrl: extractRssImageUrl(raw),
         author: extractText(raw['dc:creator']) || extractText(raw.author) || null,
         category: extractText(asArray(raw.category)[0]) || null,
         publishedAt: extractText(raw.pubDate) || null,
@@ -82,6 +121,7 @@ export function extractRssItemsFromXml(xml: string): RawFeedItem[] {
         url,
         summary: extractText(entry.summary),
         contentHtml: extractText(entry.content) || extractText(entry.summary),
+        imageUrl: extractRssImageUrl(entry),
         author: authorObj ? extractText(authorObj.name) || null : null,
         publishedAt: extractText(entry.published) || extractText(entry.updated) || null,
       });

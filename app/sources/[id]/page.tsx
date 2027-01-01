@@ -5,8 +5,11 @@ import { ArrowLeft } from 'lucide-react';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
 import { SourceDetailClient } from '@/components/SourceDetailClient';
+import { getRenderTimestampMs } from '@/lib/format';
+import { syncAllEnabledSourcesIfNeeded } from '@/lib/ingestion';
 import { getPublicSourceById, queryNews } from '@/lib/news';
 import { getSourceTypeBehavior } from '@/lib/source-links';
+import { getStore } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +17,7 @@ export async function generateMetadata(context: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await context.params;
-  const source = getPublicSourceById(id);
+  const source = getPublicSourceById(id, getRenderTimestampMs());
   if (!source) {
     return { title: 'Source Not Found' };
   }
@@ -29,14 +32,19 @@ export default async function SourceDetailPage(context: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ view?: string }>;
 }) {
+  if (getStore().newsArticles.size === 0) {
+    await syncAllEnabledSourcesIfNeeded('ssr-source-detail');
+  }
+
   const { id } = await context.params;
   const search = await context.searchParams;
-  const source = getPublicSourceById(id);
+  const renderedAtMs = getRenderTimestampMs();
+  const source = getPublicSourceById(id, renderedAtMs);
   if (!source) {
     notFound();
   }
 
-  const page = queryNews({ source: source.id, limit: 50 });
+  const page = queryNews({ source: source.id, limit: 50 }, renderedAtMs);
   const initialView = search.view === 'inspect' ? 'inspect' : 'dispatches';
 
   return (
@@ -60,6 +68,7 @@ export default async function SourceDetailPage(context: {
           source={source}
           articles={page.items}
           initialView={initialView}
+          renderedAtMs={renderedAtMs}
         />
       </main>
       <PublicFooter />

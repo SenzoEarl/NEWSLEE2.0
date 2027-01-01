@@ -12,8 +12,8 @@ export default function AboutPage() {
             About NEWSLEE
           </h1>
           <p className="mt-2 max-w-[65ch] text-base leading-relaxed text-[#57534e]">
-            A hardened, zero-storage news aggregation facade built to normalize credible sources
-            into one canonical contract for readers and sibling applications.
+            A hardened, zero-storage breaking news wire built to normalize credible sources into
+            one canonical real-time contract for readers and sibling applications.
           </p>
         </div>
 

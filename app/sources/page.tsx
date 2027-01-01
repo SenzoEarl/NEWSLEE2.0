@@ -2,14 +2,21 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicHeader } from '@/components/PublicHeader';
-import { formatRelativeTime, formatTierLabel } from '@/lib/format';
+import { formatRelativeTime, formatTierLabel, getRenderTimestampMs } from '@/lib/format';
+import { syncAllEnabledSourcesIfNeeded } from '@/lib/ingestion';
 import { listPublicSources } from '@/lib/news';
 import { getSourceTypeBehavior } from '@/lib/source-links';
+import { getStore } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
 
-export default function SourcesPage() {
-  const sources = listPublicSources();
+export default async function SourcesPage() {
+  if (getStore().newsArticles.size === 0) {
+    await syncAllEnabledSourcesIfNeeded('ssr-sources');
+  }
+
+  const renderedAtMs = getRenderTimestampMs();
+  const sources = listPublicSources(renderedAtMs);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -17,10 +24,10 @@ export default function SourcesPage() {
       <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
         <div className="mb-8 border-b border-[#1c1917]/20 pb-5">
           <h1 className="font-serif text-3xl font-medium tracking-tight text-[#1c1917] sm:text-4xl">
-            Source Registry
+            Breaking Wire Registry
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#57534e]">
-            Open any RSS/Atom feed in the reader screen, inspect JSON Feed payloads, or review
+            Open any live RSS/Atom breaking wire in the reader screen, inspect JSON Feed payloads, or review
             provider API endpoints. Private headers and credentials are never exposed.
           </p>
         </div>
@@ -67,7 +74,7 @@ export default function SourcesPage() {
                       {src.articleCount}
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-[#78716c]">
-                      {src.lastFetchAt ? formatRelativeTime(src.lastFetchAt) : '—'}
+                      {src.lastFetchAt ? formatRelativeTime(src.lastFetchAt, renderedAtMs) : '—'}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <Link
